@@ -25,7 +25,7 @@ import (
 func readInit(br *browseObj, bytesRead *int64) {
 	br.mapSiz = 1
 	br.seekMap = []int64{0}
-	br.sizeMap = []int64{0}
+	br.sizeMap = []int32{0}
 	br.mapGen++
 	br.newFileSiz = 0
 	br.savFileSiz = 0
@@ -401,7 +401,7 @@ func readFile(br *browseObj, ch chan bool) {
 			}
 			for _, info := range pendingLines {
 				br.seekMap = append(br.seekMap, info.offset)
-				br.sizeMap = append(br.sizeMap, info.length)
+				br.sizeMap = append(br.sizeMap, int32(info.length))
 				br.mapSiz++
 			}
 			if len(pendingLines) > 0 {
@@ -513,7 +513,7 @@ func (br *browseObj) readFromMap(lineno int) []byte {
 		return nil
 	}
 
-	seek, size := br.seekMap[lineno], br.sizeMap[lineno]
+	seek, size := br.seekMap[lineno], int64(br.sizeMap[lineno])
 
 	// Reader metadata is capped at READBUFSIZ; reject corrupted metadata before
 	// using it as a slice length or allocation size.
@@ -586,12 +586,12 @@ func (br *browseObj) readAheadHolds(seek, size int64) bool {
 // following lines as fit in READAHEADSIZ. Callers hold br.mutex.
 func (br *browseObj) fillReadAhead(lineno int) bool {
 	start := br.seekMap[lineno]
-	end := start + br.sizeMap[lineno]
+	end := start + int64(br.sizeMap[lineno])
 
 	// Grow the block over following lines. Lines ascend through the file
 	// without overlap; stop at anything else rather than cache garbage.
 	for next := lineno + 1; next < br.mapSiz; next++ {
-		size := br.sizeMap[next]
+		size := int64(br.sizeMap[next])
 		if size < 0 || size > READBUFSIZ {
 			break
 		}

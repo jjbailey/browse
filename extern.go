@@ -167,7 +167,7 @@ type browseObj struct {
 	currentList []string
 	mapSiz      int
 	seekMap     []int64
-	sizeMap     []int64
+	sizeMap     []int32 // line lengths, capped at READBUFSIZ
 
 	// mapGen counts resets of the line maps. Appends leave earlier entries
 	// valid, so only readInit bumps it; the render read-ahead uses it to

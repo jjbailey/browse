@@ -184,6 +184,11 @@ func (br *browseObj) findForwardMatch(startLine, endLine, mapSize int) (int, err
 			break
 		}
 
+		if br.blockLacksLiteral() {
+			first += len(lines)
+			continue
+		}
+
 		for i, line := range lines {
 			if br.searchLineMatches(line) {
 				return first + i, nil
@@ -210,6 +215,11 @@ func (br *browseObj) findReverseMatch(startLine, endLine, mapSize int) (int, err
 		first, lines := br.loadSearchBlock(last, endLine, false)
 		if len(lines) == 0 {
 			break
+		}
+
+		if br.blockLacksLiteral() {
+			last = first - 1
+			continue
 		}
 
 		for i, line := range slices.Backward(lines) {
@@ -255,11 +265,11 @@ func (br *browseObj) loadSearchBlock(line, limit int, forward bool) (int, [][]by
 	// file without overlap; stop at anything else rather than read garbage.
 	first, last := line, line
 	start := br.seekMap[line]
-	end := start + br.sizeMap[line]
+	end := start + int64(br.sizeMap[line])
 
 	if forward {
 		for next := last + 1; next < limit && next < br.mapSiz && validSize(next); next++ {
-			nextEnd := br.seekMap[next] + br.sizeMap[next]
+			nextEnd := br.seekMap[next] + int64(br.sizeMap[next])
 			if br.seekMap[next] < end || nextEnd-start > SEARCH_BLOCK_SIZE {
 				break
 			}
@@ -267,7 +277,7 @@ func (br *browseObj) loadSearchBlock(line, limit int, forward bool) (int, [][]by
 		}
 	} else {
 		for prev := first - 1; prev >= limit && prev >= 1 && validSize(prev); prev-- {
-			prevEnd := br.seekMap[prev] + br.sizeMap[prev]
+			prevEnd := br.seekMap[prev] + int64(br.sizeMap[prev])
 			if prevEnd > start || end-br.seekMap[prev] > SEARCH_BLOCK_SIZE {
 				break
 			}
@@ -445,8 +455,10 @@ func (br *browseObj) lineMatches(input []byte) [][]int {
 	return matches
 }
 
-// replaceMatch highlights matches in a line and formats it for display.
-func (br *browseObj) replaceMatch(lineno int, input []byte) string {
+// appendMatch highlights matches in a line and appends it, formatted for
+// display, to buf. Writing into the caller's buffer avoids building an
+// intermediate string per rendered line.
+func (br *browseObj) appendMatch(buf *bytes.Buffer, lineno int, input []byte) {
 	sol := max(br.shiftWidth, 0)
 
 	// Slice safely
@@ -456,10 +468,12 @@ func (br *browseObj) replaceMatch(lineno int, input []byte) string {
 		content = input[sol:]
 	}
 
+	br.appendLineNumber(buf, lineno)
+
 	if br.re == nil {
-		// No pattern: highlightLine with no matches still wraps URLs, and
-		// takes the line as bytes rather than copying it to a string.
-		return br.formatLine(lineno, highlightLine(content, nil, sol, false))
+		// No pattern: appendHighlight with no matches still wraps URLs.
+		appendHighlight(buf, content, nil, sol, false)
+		return
 	}
 
 	// Match against the whole line, not the shifted slice, so anchors and
@@ -469,14 +483,12 @@ func (br *browseObj) replaceMatch(lineno int, input []byte) string {
 
 	if len(content) == 0 {
 		if leftMatch {
-			boldLeftArrow := _VID_BOLD + _VID_GREEN_FG + "\u2190" + VIDOFF
-			return br.formatLine(lineno, boldLeftArrow)
+			buf.WriteString(_VID_BOLD + _VID_GREEN_FG + "\u2190" + VIDOFF)
 		}
-
-		return br.formatLine(lineno, "")
+		return
 	}
 
-	return br.formatLine(lineno, highlightLine(content, matches, sol, leftMatch || rightMatch))
+	appendHighlight(buf, content, matches, sol, leftMatch || rightMatch)
 }
 
 // rightLimit returns the byte offset in input just past the last column
@@ -502,11 +514,11 @@ type textSpan struct {
 	start, end int
 }
 
-// highlightLine renders content with search matches highlighted and URLs
+// appendHighlight appends content to buf with search matches highlighted and URLs
 // wrapped as terminal hyperlinks. matches are index pairs from the full line,
 // which begins sol bytes before content. When offscreen is set the line is
 // tinted to flag matches outside the visible slice.
-func highlightLine(content []byte, matches [][]int, sol int, offscreen bool) string {
+func appendHighlight(buf *bytes.Buffer, content []byte, matches [][]int, sol int, offscreen bool) {
 	var hl []textSpan
 	for _, m := range matches {
 		// Empty matches have nothing to highlight.
@@ -526,7 +538,8 @@ func highlightLine(content []byte, matches [][]int, sol int, offscreen bool) str
 		}
 	}
 	if len(hl) == 0 && len(urls) == 0 && !offscreen {
-		return string(content)
+		buf.Write(content)
+		return
 	}
 
 	base := ""
@@ -534,9 +547,8 @@ func highlightLine(content []byte, matches [][]int, sol int, offscreen bool) str
 		base = _VID_GREEN_FG
 	}
 
-	var sb strings.Builder
-	sb.Grow(len(content) + len(hl)*(len(MSG_GREEN)+len(VIDOFF)+len(base)) + 16)
-	sb.WriteString(base)
+	buf.Grow(len(content) + len(hl)*(len(MSG_GREEN)+len(VIDOFF)+len(base)) + 16)
+	buf.WriteString(base)
 
 	// Merge the two sorted span lists. SGR and OSC 8 state are independent,
 	// so highlights and links may overlap freely.
@@ -545,22 +557,22 @@ func highlightLine(content []byte, matches [][]int, sol int, offscreen bool) str
 
 	for {
 		if inHL && hl[h].end == pos {
-			sb.WriteString(VIDOFF)
-			sb.WriteString(base)
+			buf.WriteString(VIDOFF)
+			buf.WriteString(base)
 			inHL = false
 			h++
 		}
 		if inURL && urls[u].end == pos {
-			sb.WriteString(oscClose)
+			buf.WriteString(oscClose)
 			inURL = false
 			u++
 		}
 		if !inURL && u < len(urls) && urls[u].start == pos {
-			sb.WriteString(oscOpen(string(content[urls[u].start:urls[u].end])))
+			buf.WriteString(oscOpen(string(content[urls[u].start:urls[u].end])))
 			inURL = true
 		}
 		if !inHL && h < len(hl) && hl[h].start == pos {
-			sb.WriteString(MSG_GREEN)
+			buf.WriteString(MSG_GREEN)
 			inHL = true
 		}
 
@@ -584,37 +596,32 @@ func highlightLine(content []byte, matches [][]int, sol int, offscreen bool) str
 			}
 		}
 
-		sb.Write(content[pos:next])
+		buf.Write(content[pos:next])
 		pos = next
 	}
 
 	if offscreen {
-		sb.WriteString(VIDOFF)
+		buf.WriteString(VIDOFF)
 	}
-
-	return sb.String()
 }
 
-// formatLine formats a line with optional line numbers.
-func (br *browseObj) formatLine(lineno int, content string) string {
-	if br.modeNumbers {
-		// dim attribute is optional in the ANSI spec
-		num := strconv.Itoa(lineno)
-
-		var sb strings.Builder
-		sb.Grow(len(_VID_DIM) + len(_VID_OFF) + NUMCOLWIDTH + len(content))
-		sb.WriteString(_VID_DIM)
-		for i := len(num); i < NUMCOLWIDTH-1; i++ {
-			sb.WriteByte(' ')
-		}
-		sb.WriteString(num)
-		sb.WriteString(_VID_OFF)
-		sb.WriteByte(' ')
-		sb.WriteString(content)
-		return sb.String()
+// appendLineNumber appends the line-number column when numbering is on.
+func (br *browseObj) appendLineNumber(buf *bytes.Buffer, lineno int) {
+	if !br.modeNumbers {
+		return
 	}
 
-	return content
+	// dim attribute is optional in the ANSI spec
+	var num [20]byte
+	digits := strconv.AppendInt(num[:0], int64(lineno), 10)
+
+	buf.WriteString(_VID_DIM)
+	for i := len(digits); i < NUMCOLWIDTH-1; i++ {
+		buf.WriteByte(' ')
+	}
+	buf.Write(digits)
+	buf.WriteString(_VID_OFF)
+	buf.WriteByte(' ')
 }
 
 // doSearch prompts for a pattern and performs a search in the given direction.

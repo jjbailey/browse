@@ -109,15 +109,13 @@ func (br *browseObj) appendLine(buf *bytes.Buffer, lineno, mapSize int) {
 		return
 	}
 
-	// Get content from map. Read directly: replaceMatch re-runs the regex itself, so a match here
-	// would be thrown away.
+	// Get content from map. Read directly: appendMatch re-runs the regex
+	// itself, so a match here would be thrown away.
 	input := br.readFromMap(lineno)
 
-	output := br.replaceMatch(lineno, input)
-
-	buf.Grow(len(output) + 32)
+	buf.Grow(len(input) + 32)
 	buf.WriteByte('\n')
-	buf.WriteString(output)
+	br.appendMatch(buf, lineno, input)
 	buf.WriteString(VIDOFF)
 	buf.WriteString(CLEARLINE)
 
