@@ -34,9 +34,14 @@ const (
 // lookPathAbs finds name using only the absolute entries of $PATH. Relative
 // entries ("." or empty) are skipped, so a binary in the current directory is
 // never picked up by accident, yet bash is still found when the CWD is itself
-// a PATH directory such as /usr/bin.
+// a PATH directory such as /usr/bin. If $PATH yields nothing, the
+// standard system directories are tried as a fallback.
 func lookPathAbs(name string) (string, error) {
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	// Fall back to standard system directories in case $PATH has no
+	// absolute entry containing name (e.g. PATH=/usr/local/bin:.).
+	dirs = append(dirs, "/usr/bin", "/bin", "/usr/local/bin")
+	for _, dir := range dirs {
 		if !filepath.IsAbs(dir) {
 			continue
 		}

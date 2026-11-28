@@ -19,7 +19,7 @@ import (
 
 // BR_VERSION is the current application version.
 const (
-	BR_VERSION = "1.4.4"
+	BR_VERSION = "1.4.5"
 )
 
 // ─── Constants ──────────────────────────────────────────────────────
@@ -81,14 +81,17 @@ const (
 	_VID_OFF   = "\033[0m"
 	_VID_REV   = "\033[7m"
 
-	_VID_BLACK_FG = "\033[38;5;16m"
-	_VID_WHITE_FG = "\033[38;5;15m"
-	_VID_GREEN_FG = "\033[38;5;46m"
+	_VID_BLACK_FG = "\033[1;38;5;16m"
+	_VID_GREEN_FG = "\033[1;38;5;46m"
+	_VID_RED_FG   = "\033[1;38;5;196m"
+	_VID_WHITE_FG = "\033[1;38;5;15m"
 
-	_VID_GREEN_BG  = "\033[48;5;46m"
-	_VID_BLUE_BG   = "\033[48;5;21m"
-	_VID_ORANGE_BG = "\033[48;5;208m"
-	_VID_RED_BG    = "\033[48;5;160m"
+	_VID_BLACK_BG  = "\033[1;48;5;16m"
+	_VID_BLUE_BG   = "\033[1;48;5;21m"
+	_VID_GREEN_BG  = "\033[1;48;5;46m"
+	_VID_ORANGE_BG = "\033[1;48;5;208m"
+	_VID_RED_BG    = "\033[1;48;5;124m"
+	_VID_WHITE_BG  = "\033[1;48;5;15m"
 )
 
 // ─── Meaningful Attribute Groupings ─────────────────────────────────
@@ -164,7 +167,7 @@ type browseObj struct {
 	currentList []string
 	mapSiz      int
 	seekMap     []int64
-	sizeMap     []int64
+	sizeMap     []int32 // line lengths, capped at READBUFSIZ
 
 	// mapGen counts resets of the line maps. Appends leave earlier entries
 	// valid, so only readInit bumps it; the render read-ahead uses it to
