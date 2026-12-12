@@ -41,8 +41,8 @@ func main() {
 	titleStr := getopt.StringLong("title", 't', "", "page title")
 	versionFlag := getopt.BoolLong("version", 'v', "print version number")
 	helpFlag := getopt.BoolLong("help", '?', "this message")
-	// internal: number and wrap a file for the format command
-	fmtNumbers := getopt.IntLong("fmt-numbers", 0, 0, "width")
+	// internal: wrap a file to a width for the format command
+	fmtWidth := getopt.IntLong("fmt", 0, 0, "width")
 
 	getopt.SetUsage(func() { usageMessage(os.Args[0]) })
 	getopt.Parse()
@@ -59,8 +59,8 @@ func main() {
 		os.Exit(0)
 	}
 
-	if *fmtNumbers > 0 {
-		os.Exit(fmtNumbered(args, *fmtNumbers))
+	if *fmtWidth > 0 {
+		os.Exit(fmtFile(args, *fmtWidth, *numberFlag))
 	}
 
 	preInitialization()

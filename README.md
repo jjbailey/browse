@@ -57,7 +57,7 @@ Conceptually, the program may be understood as combining the behavior of
 - Persistent file, directory, search, and shell histories.
 - Session saving and restoration.
 - Transparent browsing of compressed files.
-- Run `fmt -s` on the current file in a nested browse session.
+- Wrap long lines of the current file in a nested browse session.
 - Built-in help screen.
 
 ## Continuous Scrolling and Following
@@ -180,7 +180,6 @@ Some commands use external programs:
 - `&` uses `grep -P` for regex searches, so the installed `grep` must support
   `-P` (commonly GNU grep built with PCRE support). Fixed-string mode uses
   `grep -F` instead.
-- `F` uses the `fmt` command.
 - `!`, `&`, and `F` run commands through `bash`, which must be available in
   `PATH`.
 
@@ -205,16 +204,16 @@ Compressed-file decompressor requirements are listed in
 
 ### Miscellaneous
 
-| Key                | Function                                      |
-| ------------------ | --------------------------------------------- |
-| `#`                | Toggle line numbers                           |
-| `%`, `=`, `Ctrl+G` | Show file position                            |
-| `!`                | Run a shell command                           |
-| `F`                | Run `fmt -s` on current file in a new session |
-| `c`                | Print current working directory               |
-| `C`                | Change working directory                      |
-| `h`                | Show the help screen                          |
-| `H`                | Show the man page                             |
+| Key                | Function                                         |
+| ------------------ | ------------------------------------------------ |
+| `#`                | Toggle line numbers                              |
+| `%`, `=`, `Ctrl+G` | Show file position                               |
+| `!`                | Run a shell command                              |
+| `F`                | Wrap long lines of current file in a new session |
+| `c`                | Print current working directory                  |
+| `C`                | Change working directory                         |
+| `h`                | Show the help screen                             |
+| `H`                | Show the man page                                |
 
 ## Working With Files
 
@@ -257,11 +256,24 @@ Press `A` to display the current file together with suspended parent files. The
 most immediately resumable parent is listed first; for example, while viewing
 `file3` after opening `file2` from `file1`, browse shows `[file3] file2 file1`.
 
+### Wrapping Long Lines
+
+Press `F` to view the current file with long lines wrapped to the screen
+width in a new session. The file itself is not changed. Lines are split at
+whitespace, and a word too long for the screen is left whole. Wrapped lines
+keep the indentation of the line they came from, and spacing within a line
+is left as it is. The current search pattern carries over to the new session.
+
+When line numbering is enabled, each line keeps its line number from the
+original file. Wrapped lines are not numbered and line up under the text.
+
+**browse** does the wrapping itself, so no external `fmt` command is needed.
+
 ### Re-Reading Files
 
-Press `R` to re-read the current file from disk. This is useful when a file is
-rewritten in place, replaced, truncated, or otherwise modified in a way not
-fully captured by automatic file tracking.
+Press `R` to re-read the current file from disk. This is useful when a file
+is rewritten in place, replaced, truncated, or otherwise modified in a way
+not fully captured by automatic file tracking.
 
 For example:
 

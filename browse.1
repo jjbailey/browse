@@ -102,7 +102,7 @@ Session saving and restoration.
 .IP \[bu] 2
 Transparent browsing of compressed files.
 .IP \[bu] 2
-Run \f[V]fmt -s\f[R] on the current file in a nested browse session.
+Wrap long lines of the current file in a nested browse session.
 .IP \[bu] 2
 Built-in help screen.
 .SS Continuous Scrolling and Following
@@ -422,8 +422,6 @@ Some commands use external programs:
 PCRE support).
 Fixed-string mode uses \f[V]grep -F\f[R] instead.
 .IP \[bu] 2
-\f[V]F\f[R] uses the \f[V]fmt\f[R] command.
-.IP \[bu] 2
 \f[V]!\f[R], \f[V]&\f[R], and \f[V]F\f[R] run commands through
 \f[V]bash\f[R], which must be available in \f[V]PATH\f[R].
 .PP
@@ -527,7 +525,7 @@ T}
 T{
 \f[V]F\f[R]
 T}@T{
-Run \f[V]fmt -s\f[R] on current file in a new session
+Wrap long lines of current file in a new session
 T}
 T{
 \f[V]c\f[R]
@@ -596,6 +594,23 @@ parent files.
 The most immediately resumable parent is listed first; for example,
 while viewing \f[V]file3\f[R] after opening \f[V]file2\f[R] from
 \f[V]file1\f[R], browse shows \f[V][file3] file2 file1\f[R].
+.SS Wrapping Long Lines
+.PP
+Press \f[V]F\f[R] to view the current file with long lines wrapped to
+the screen width in a new session.
+The file itself is not changed.
+Lines are split at whitespace, and a word too long for the screen is
+left whole.
+Wrapped lines keep the indentation of the line they came from, and
+spacing within a line is left as it is.
+The current search pattern carries over to the new session.
+.PP
+When line numbering is enabled, each line keeps its line number from the
+original file.
+Wrapped lines are not numbered and line up under the text.
+.PP
+\f[B]browse\f[R] does the wrapping itself, so no external \f[V]fmt\f[R]
+command is needed.
 .SS Re-Reading Files
 .PP
 Press \f[V]R\f[R] to re-read the current file from disk.

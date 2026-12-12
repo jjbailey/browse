@@ -1,5 +1,5 @@
 // format.go
-// pipe the current file to fmt
+// wrap the current file to the screen width
 //
 // Copyright (c) 2024-2026 jjb
 // All rights reserved.
@@ -14,12 +14,13 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 )
 
-// runFormat pipes the current file through fmt and opens the results.
+// runFormat wraps the current file to the screen width and opens the
+// results in a new browse session.
 func (br *browseObj) runFormat() {
 	// Snapshot fileName under the lock; the reader goroutine may rotate it.
 	fileName := br.currentFileName()
@@ -31,23 +32,13 @@ func (br *browseObj) runFormat() {
 		return
 	}
 
-	// with line numbers on, browse does the formatting itself
-	var formatPath string
-	if !br.modeNumbers {
-		formatPath, err = exec.LookPath("fmt")
-		if err != nil {
-			br.printMessage("Cannot find 'fmt' in $PATH", MSG_ORANGE)
-			return
-		}
-	}
-
 	brPath, err := os.Executable()
 	if err != nil {
 		br.printMessage("Cannot find 'browse' executable", MSG_ORANGE)
 		return
 	}
 
-	cmd := br.formatCommand(formatPath, brPath, fileName)
+	cmd := br.formatCommand(brPath, fileName)
 
 	// Display command preview
 	moveCursor(br.dispHeight, 1, true)
@@ -60,13 +51,14 @@ func (br *browseObj) runFormat() {
 }
 
 // formatCommand builds the shell pipeline that formats fileName and browses
-// the results. fmt has no option for line numbers, and fmt on cat -n output
-// mistakes the number column for indentation, so with line numbers on browse
-// numbers and wraps the file itself (--fmt-numbers).
-func (br *browseObj) formatCommand(formatPath, brPath, fileName string) string {
-	title := "fmt -s"
+// the results. browse does the wrapping itself (--fmt), numbering the lines
+// when line numbers are on.
+func (br *browseObj) formatCommand(brPath, fileName string) string {
+	title := "format"
+	fmtOpts := fmt.Sprintf("--fmt=%d", max(10, br.dispWidth-1))
 	if br.modeNumbers {
-		title = "fmt -s -n"
+		title += " -n"
+		fmtOpts += " -n"
 	}
 	if !br.fromStdin {
 		// aesthetical
@@ -78,21 +70,11 @@ func (br *browseObj) formatCommand(formatPath, brPath, fileName string) string {
 	}
 	titleArg := shellEscapeSingle(title)
 	fileNameArg := shellEscapeSingle(fileName)
-	formatPathArg := shellEscapeSingle(formatPath)
 	brPathArg := shellEscapeSingle(brPath)
 
-	width := max(10, br.dispWidth-1)
-
 	// the formatted output is piped to browse for display
-	var cmd string
-	if br.modeNumbers {
-		cmd = fmt.Sprintf("%s --fmt-numbers=%d %s | %s -t %s",
-			brPathArg, width, fileNameArg, brPathArg, titleArg)
-	} else {
-		formatOpts := fmt.Sprintf("-s -w %d", width)
-		cmd = fmt.Sprintf("%s %s %s | %s -t %s",
-			formatPathArg, formatOpts, fileNameArg, brPathArg, titleArg)
-	}
+	cmd := fmt.Sprintf("%s %s %s | %s -t %s",
+		brPathArg, fmtOpts, fileNameArg, brPathArg, titleArg)
 
 	if br.pattern != "" {
 		cmd += " -p " + shellEscapeSingle(br.pattern)
@@ -100,12 +82,15 @@ func (br *browseObj) formatCommand(formatPath, brPath, fileName string) string {
 	return cmd
 }
 
-// fmtNumbered writes the named file (or stdin) to stdout like cat -n | fmt -s
-// would if fmt understood the number column: lines are numbered, long lines
-// are split at whitespace to fit width, and continuation lines are left
-// unnumbered, aligned under the text with the line's own indentation.
+// numColBlank fills the number column on continuation lines.
+var numColBlank = strings.Repeat(" ", NUMCOLWIDTH)
+
+// fmtFile writes the named file (or stdin) to stdout with long lines split
+// at whitespace to fit width, as fmt -s does. Continuation lines keep the
+// line's own indentation. With numbers, lines are numbered like cat -n and
+// continuation lines are left unnumbered, aligned under the text.
 // It returns the process exit status.
-func fmtNumbered(args []string, width int) int {
+func fmtFile(args []string, width int, numbers bool) int {
 	in := os.Stdin
 	if len(args) > 0 {
 		f, err := os.Open(args[0])
@@ -121,7 +106,10 @@ func fmtNumbered(args []string, width int) int {
 	defer out.Flush()
 
 	r := bufio.NewReader(in)
-	textWidth := max(10, width-NUMCOLWIDTH)
+	textWidth := width
+	if numbers {
+		textWidth = max(10, width-NUMCOLWIDTH)
+	}
 	for n := 1; ; n++ {
 		line, err := r.ReadBytes('\n')
 		if len(line) == 0 && err != nil {
@@ -129,10 +117,14 @@ func fmtNumbered(args []string, width int) int {
 		}
 		line = bytes.TrimRight(line, "\r\n")
 		for i, seg := range wrapLine(line, textWidth) {
-			if i == 0 {
-				fmt.Fprintf(out, "%6d\t", n)
-			} else {
-				out.WriteByte('\t')
+			// spaces, not a tab, so continuation lines line up under
+			// the text whatever the tab width
+			switch {
+			case !numbers:
+			case i == 0:
+				fmt.Fprintf(out, "%*d  ", NUMCOLWIDTH-2, n)
+			default:
+				out.WriteString(numColBlank)
 			}
 			out.Write(seg)
 			out.WriteByte('\n')
@@ -147,7 +139,7 @@ func fmtNumbered(args []string, width int) int {
 // wrapLine splits line at whitespace into pieces no wider than width
 // columns, as fmt -s does. A word wider than width is left whole. Trailing
 // whitespace is dropped, and continuation pieces carry the line's leading
-// indentation. Tabs expand to 8-column stops.
+// indentation. Tabs expand to TABWIDTH-column stops, as browse displays them.
 func wrapLine(line []byte, width int) [][]byte {
 	line = bytes.TrimRight(line, " \t")
 	indentLen := len(line) - len(bytes.TrimLeft(line, " \t"))
@@ -187,13 +179,13 @@ func wrapLine(line []byte, width int) [][]byte {
 }
 
 // advanceCols returns the display column reached after writing b starting at
-// column col, with tabs expanding to the next multiple of 8.
+// column col, with tabs expanding to the next multiple of TABWIDTH.
 func advanceCols(col int, b []byte) int {
 	for len(b) > 0 {
 		r, size := utf8.DecodeRune(b)
 		b = b[size:]
 		if r == '\t' {
-			col += 8 - col%8
+			col += TABWIDTH - col%TABWIDTH
 		} else {
 			col++
 		}
