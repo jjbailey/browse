@@ -105,10 +105,17 @@ Start with an initial search pattern:
 browse -p ERROR app.log
 ```
 
+View files with long lines wrapped to the screen width, numbered by original
+line:
+
+```bash
+browse -w -n notes.txt
+```
+
 ## Command Line Options
 
 ```bash
-browse [-fFiInv?] [-p pattern] [-t title] [filename...]
+browse [-fFiInvw?] [-p pattern] [-t title] [filename...]
 ```
 
 | Option                 | Function                                      |
@@ -121,6 +128,7 @@ browse [-fFiInv?] [-p pattern] [-t title] [filename...]
 | `-p`, `--pattern`      | Initial search pattern                        |
 | `-t`, `--title`        | Page title, default filename, blank for stdin |
 | `-v`, `--version`      | Print browse version number                   |
+| `-w`, `--wrap`         | Wrap long lines to the screen width           |
 | `-?`, `--help`         | Print browse command line options             |
 
 ## Keyboard Shortcuts
@@ -266,6 +274,12 @@ is left as it is. The current search pattern carries over to the new session.
 
 When line numbering is enabled, each line keeps its line number from the
 original file. Wrapped lines are not numbered and line up under the text.
+
+To start with wrapped lines, use `-w` on the command line. It applies to every
+file browsed in the session, including compressed files, standard input, and
+files opened later with `B`. With `-n`, the original line numbers are part of
+the wrapped text, so `#` is not needed. Lines are wrapped when a file is
+opened, so the wrapped view does not follow later changes to the file.
 
 **browse** does the wrapping itself, so no external `fmt` command is needed.
 

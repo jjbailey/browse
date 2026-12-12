@@ -831,6 +831,8 @@ func waitForInput(br *browseObj) {
 		br.mutex.Lock()
 		curMapSiz := br.mapSiz
 		statName := br.fileName
+		streamDone := br.fromStdin && br.streamComplete()
+		readSiz := br.savFileSiz
 		br.mutex.Unlock()
 
 		if curMapSiz >= targetSize {
@@ -840,6 +842,11 @@ func waitForInput(br *browseObj) {
 		info, err := os.Stat(statName)
 		if err == nil && time.Since(info.ModTime()) > modTimeThreshold {
 			// don't wait for unchanged files
+			break
+		}
+
+		if err == nil && streamDone && readSiz >= info.Size() {
+			// the stream has ended and the reader has mapped all of it
 			break
 		}
 

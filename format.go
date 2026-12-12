@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,15 +51,14 @@ func (br *browseObj) runFormat() {
 	br.resizeWindow()
 }
 
-// formatCommand builds the shell pipeline that formats fileName and browses
-// the results. browse does the wrapping itself (--fmt), numbering the lines
-// when line numbers are on.
+// formatCommand builds the command that browses fileName with long lines
+// wrapped (-w), numbered when line numbers are on. The file is read on stdin
+// so the nested session, like any piped one, saves no session or history.
 func (br *browseObj) formatCommand(brPath, fileName string) string {
 	title := "format"
-	fmtOpts := fmt.Sprintf("--fmt=%d", max(10, br.dispWidth-1))
+	brOpts := "-w"
 	if br.modeNumbers {
-		title += " -n"
-		fmtOpts += " -n"
+		brOpts += " -n"
 	}
 	if !br.fromStdin {
 		// aesthetical
@@ -68,43 +68,25 @@ func (br *browseObj) formatCommand(brPath, fileName string) string {
 			title += " " + abbreviateFileName(fileName, br.dispWidth*3/4)
 		}
 	}
-	titleArg := shellEscapeSingle(title)
-	fileNameArg := shellEscapeSingle(fileName)
-	brPathArg := shellEscapeSingle(brPath)
 
-	// the formatted output is piped to browse for display
-	cmd := fmt.Sprintf("%s %s %s | %s -t %s",
-		brPathArg, fmtOpts, fileNameArg, brPathArg, titleArg)
+	cmd := fmt.Sprintf("%s %s -t %s",
+		shellEscapeSingle(brPath), brOpts, shellEscapeSingle(title))
 
 	if br.pattern != "" {
 		cmd += " -p " + shellEscapeSingle(br.pattern)
 	}
-	return cmd
+	return cmd + " < " + shellEscapeSingle(fileName)
 }
 
 // numColBlank fills the number column on continuation lines.
 var numColBlank = strings.Repeat(" ", NUMCOLWIDTH)
 
-// fmtFile writes the named file (or stdin) to stdout with long lines split
-// at whitespace to fit width, as fmt -s does. Continuation lines keep the
-// line's own indentation. With numbers, lines are numbered like cat -n and
-// continuation lines are left unnumbered, aligned under the text.
-// It returns the process exit status.
-func fmtFile(args []string, width int, numbers bool) int {
-	in := os.Stdin
-	if len(args) > 0 {
-		f, err := os.Open(args[0])
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "browse: %v\n", err)
-			return 1
-		}
-		defer f.Close()
-		in = f
-	}
-
-	out := bufio.NewWriter(os.Stdout)
-	defer out.Flush()
-
+// fmtStream copies in to dst with long lines split at whitespace to fit
+// width, as fmt -s does. Continuation lines keep the line's own indentation.
+// With numbers, lines are numbered like cat -n and continuation lines are
+// left unnumbered, aligned under the text.
+func fmtStream(in io.Reader, dst io.Writer, width int, numbers bool) error {
+	out := bufio.NewWriter(dst)
 	r := bufio.NewReader(in)
 	textWidth := width
 	if numbers {
@@ -112,7 +94,11 @@ func fmtFile(args []string, width int, numbers bool) int {
 	}
 	for n := 1; ; n++ {
 		line, err := r.ReadBytes('\n')
-		if len(line) == 0 && err != nil {
+		if err != nil && err != io.EOF {
+			out.Flush()
+			return err
+		}
+		if len(line) == 0 {
 			break
 		}
 		line = bytes.TrimRight(line, "\r\n")
@@ -133,7 +119,19 @@ func fmtFile(args []string, width int, numbers bool) int {
 			break
 		}
 	}
-	return 0
+	return out.Flush()
+}
+
+// wrapWidth is the width -w wraps to: the screen, less one column.
+func (br *browseObj) wrapWidth() int {
+	return max(10, br.dispWidth-1)
+}
+
+// wrapInto wraps src into dst for -w, reporting any failure on screen.
+func (br *browseObj) wrapInto(src io.Reader, dst io.Writer, dispName string) {
+	if err := fmtStream(src, dst, br.wrapWidth(), br.wrapNumbers); err != nil {
+		br.postMessage(fmt.Sprintf("%s: wrap failed: %v", dispName, err), MSG_ORANGE)
+	}
 }
 
 // wrapLine splits line at whitespace into pieces no wider than width

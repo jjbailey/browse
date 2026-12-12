@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -38,17 +39,24 @@ func processPipeInput(br *browseObj) bool {
 		return false
 	}
 	defer os.Remove(fpStdin.Name())
-	if _, err := fpStdin.Write(first[:n]); err != nil {
-		fpStdin.Close()
-		errorExit(fmt.Errorf("error writing temporary file: %v", err))
-		return false
+	if !br.modeWrap {
+		if _, err := fpStdin.Write(first[:n]); err != nil {
+			fpStdin.Close()
+			errorExit(fmt.Errorf("error writing temporary file: %v", err))
+			return false
+		}
 	}
 
 	done := make(chan struct{})
 
 	// Goroutine owns fpStdin and closes it when stdin is exhausted
 	go func() {
-		br.readStdin(os.Stdin, fpStdin)
+		if br.modeWrap {
+			br.wrapInto(io.MultiReader(bytes.NewReader(first[:n]), os.Stdin),
+				fpStdin, "standard input")
+		} else {
+			br.readStdin(os.Stdin, fpStdin)
+		}
 		fpStdin.Close()
 		close(done)
 	}()
@@ -102,7 +110,27 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	cmd := exec.Command(prog, args...)
 	cmd.Stdout = tmp
 
-	if err := cmd.Start(); err != nil {
+	// with -w the decompressed output is wrapped on its way to tmp
+	var pr, pw *os.File
+	if br.modeWrap {
+		pr, pw, err = os.Pipe()
+		if err != nil {
+			tmp.Close()
+			br.userAnyKey(fmt.Sprintf("%s %s: cannot create pipe ... [press any key] %s",
+				MSG_RED, lastNChars(absPath, br.dispWidth), VIDOFF))
+			return
+		}
+		cmd.Stdout = pw
+	}
+
+	err = cmd.Start()
+	if pw != nil {
+		pw.Close() // the child holds its own copy
+	}
+	if err != nil {
+		if pr != nil {
+			pr.Close()
+		}
 		tmp.Close()
 		br.userAnyKey(fmt.Sprintf("%s %s: cannot run decompressor: %v ... [press any key] %s",
 			MSG_RED, lastNChars(absPath, br.dispWidth), err, VIDOFF))
@@ -114,6 +142,10 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	dispName := lastNChars(absPath, br.dispWidth)
 
 	go func() {
+		if pr != nil {
+			br.wrapInto(pr, tmp, dispName)
+			pr.Close()
+		}
 		if err := cmd.Wait(); err != nil {
 			br.postMessage(fmt.Sprintf("%s: decompressor failed: %v",
 				dispName, err), MSG_ORANGE)
@@ -126,7 +158,39 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	browseStream(br, tmp.Name(), title, done)
 
 	if br.saveRC {
-		br.saveRcFile()
+		br.saveStreamRcFile(tmp.Name(), absPath)
+	}
+}
+
+// processWrappedFile browses fp with long lines wrapped (-w). The wrapped text
+// is written to a temp file in the background and browsed as a stream, like a
+// decompressed file. It takes ownership of fp.
+func processWrappedFile(br *browseObj, fp *os.File, absPath, title string) {
+	tmp, err := os.CreateTemp("", "browse")
+	if err != nil {
+		fp.Close()
+		br.userAnyKey(fmt.Sprintf("%s %s: cannot create temp file ... [press any key] %s",
+			MSG_RED, lastNChars(absPath, br.dispWidth), VIDOFF))
+		return
+	}
+	defer os.Remove(tmp.Name())
+
+	done := make(chan struct{})
+
+	dispName := lastNChars(absPath, br.dispWidth)
+
+	go func() {
+		br.wrapInto(fp, tmp, dispName)
+		fp.Close()
+		tmp.Close()
+		close(done)
+	}()
+
+	updateHistory(absPath, fileHistory)
+	browseStream(br, tmp.Name(), title, done)
+
+	if br.saveRC {
+		br.saveStreamRcFile(tmp.Name(), absPath)
 	}
 }
 
@@ -156,6 +220,8 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 					return false
 				}
 				processCompressedFile(br, format, abs, setTitle(br.title, abs))
+			} else if br.modeWrap {
+				processWrappedFile(br, fp, abs, setTitle(br.title, abs))
 			} else {
 				browseFile(br, fp, br.absFileName, setTitle(br.title, abs), false)
 			}
@@ -229,6 +295,8 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			} else {
 				processCompressedFile(br, format, absArgs[i], fileName)
 			}
+		} else if br.modeWrap {
+			processWrappedFile(br, fp, absArgs[i], fileName)
 		} else {
 			browseFile(br, fp, absArgs[i], fileName, false)
 		}

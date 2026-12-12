@@ -19,7 +19,7 @@ import (
 
 // BR_VERSION is the current application version.
 const (
-	BR_VERSION = "1.4.6"
+	BR_VERSION = "1.5.0"
 )
 
 // ─── Constants ──────────────────────────────────────────────────────
@@ -231,6 +231,11 @@ type browseObj struct {
 	// Display settings
 	modeNumbers bool
 	modeScroll  int
+
+	// Wrap mode (-w): files are viewed with long lines wrapped to the
+	// screen width. With -n the line numbers are part of the wrapped text.
+	modeWrap    bool
+	wrapNumbers bool
 
 	// Synchronization
 	mutex         sync.Mutex

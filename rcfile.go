@@ -30,6 +30,28 @@ func (br *browseObj) saveRcFile() {
 	}
 }
 
+// saveStreamRcFile saves the session for a file browsed through a temp file
+// (decompressed or wrapped) under the file's real path: the temp file is
+// removed when browsing ends, so a session naming it cannot be restored.
+// If another file is current, a nested list exited all levels (Ctrl+X) and
+// that file's session has already been saved, so this one is not.
+func (br *browseObj) saveStreamRcFile(tmpName, realPath string) {
+	br.mutex.Lock()
+	saved := br.fileName
+	if saved != tmpName {
+		br.mutex.Unlock()
+		return
+	}
+	br.fileName = realPath
+	br.mutex.Unlock()
+
+	br.saveRcFile()
+
+	br.mutex.Lock()
+	br.fileName = saved
+	br.mutex.Unlock()
+}
+
 func (br *browseObj) writeRcFile() bool {
 	var data strings.Builder
 

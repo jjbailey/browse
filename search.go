@@ -332,7 +332,7 @@ func (br *browseObj) blockLacksLiteral() bool {
 		return false
 	}
 
-	return bytes.Index(br.searchRaw, lit) < 0
+	return !bytes.Contains(br.searchRaw, lit)
 }
 
 // searchLineMatches reports whether a raw line matches the active pattern.

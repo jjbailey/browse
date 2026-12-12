@@ -22,7 +22,7 @@
 browse - A multi-file pager with recursive navigation.
 .SH SYNOPSIS
 .PP
-browse [-fFiInv?]
+browse [-fFiInvw?]
 [-p pattern] [-t title] [filename\&...]
 .SH DESCRIPTION
 .PP
@@ -158,10 +158,18 @@ Start with an initial search pattern:
 browse -p ERROR app.log
 \f[R]
 .fi
+.PP
+View files with long lines wrapped to the screen width, numbered by
+original line:
+.nf
+
+browse -w -n notes.txt
+\f[R]
+.fi
 .SS Command Line Options
 .nf
 
-browse [-fFiInv?] [-p pattern] [-t title] [filename...]
+browse [-fFiInvw?] [-p pattern] [-t title] [filename...]
 \f[R]
 .fi
 .PP
@@ -214,6 +222,11 @@ T{
 \f[V]-v\f[R], \f[V]--version\f[R]
 T}@T{
 Print browse version number
+T}
+T{
+\f[V]-w\f[R], \f[V]--wrap\f[R]
+T}@T{
+Wrap long lines to the screen width
 T}
 T{
 \f[V]-?\f[R], \f[V]--help\f[R]
@@ -608,6 +621,14 @@ The current search pattern carries over to the new session.
 When line numbering is enabled, each line keeps its line number from the
 original file.
 Wrapped lines are not numbered and line up under the text.
+.PP
+To start with wrapped lines, use \f[V]-w\f[R] on the command line.
+It applies to every file browsed in the session, including compressed
+files, standard input, and files opened later with \f[V]B\f[R].
+With \f[V]-n\f[R], the original line numbers are part of the wrapped
+text, so \f[V]#\f[R] is not needed.
+Lines are wrapped when a file is opened, so the wrapped view does not
+follow later changes to the file.
 .PP
 \f[B]browse\f[R] does the wrapping itself, so no external \f[V]fmt\f[R]
 command is needed.
