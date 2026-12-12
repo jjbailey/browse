@@ -19,7 +19,7 @@ import (
 
 // BR_VERSION is the current application version.
 const (
-	BR_VERSION = "1.4.5"
+	BR_VERSION = "1.4.6"
 )
 
 // ─── Constants ──────────────────────────────────────────────────────
