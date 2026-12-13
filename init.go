@@ -32,6 +32,7 @@ func (br *browseObj) fileInit(fp *os.File, fileName, title string, fromStdin boo
 	br.fromStdin = fromStdin
 	if !fromStdin {
 		br.stdinDone = nil
+		br.stdinWake = nil
 	}
 	br.fileSeq++
 	br.rereadPending = false

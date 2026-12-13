@@ -627,8 +627,16 @@ It applies to every file browsed in the session, including compressed
 files, standard input, and files opened later with \f[V]B\f[R].
 With \f[V]-n\f[R], the original line numbers are part of the wrapped
 text, so \f[V]#\f[R] is not needed.
-Lines are wrapped when a file is opened, so the wrapped view does not
-follow later changes to the file.
+.PP
+Wrapped files are followed like any other file, so \f[V]-f -w\f[R] and
+\f[V]-F -w\f[R] work on growing logs.
+New lines are wrapped as they are written; a line still being written
+appears once it is complete.
+If the file is truncated or replaced, as in log rotation,
+\f[B]browse\f[R] says so and continues from the start of the new file,
+numbering from 1.
+Other changes, such as edits to lines already shown, appear only when
+the file is opened again.
 .PP
 \f[B]browse\f[R] does the wrapping itself, so no external \f[V]fmt\f[R]
 command is needed.

@@ -242,6 +242,7 @@ type browseObj struct {
 	rereadPending bool
 	readerAlive   bool
 	stdinDone     <-chan struct{}
+	stdinWake     <-chan struct{}
 
 	// Display work posted by non-display goroutines (file reader,
 	// decompressor waiter) and applied by the main goroutine each

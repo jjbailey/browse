@@ -136,6 +136,11 @@ func commands(br *browseObj) {
 	// wait for a full page
 	waitForInput(br)
 
+	// following a stream: start at its end, not part way through
+	if br.inFollow() && br.fromStdin {
+		waitForStreamEnd(br)
+	}
+
 	ttyBrowser()
 	br.pageHeader()
 
@@ -807,6 +812,48 @@ func fieldsQuoted(s string) []string {
 	}
 
 	return fields
+}
+
+// waitForStreamEnd waits until a stream's contents so far have been read, so
+// follow and tail modes start at the end. Otherwise a large wrapped or
+// decompressed file starts near the top and follow mode crawls toward the
+// end. A stream that never ends (a pipe from tail -f) counts as read once its
+// temp file has stopped growing briefly and the reader has caught up.
+func waitForStreamEnd(br *browseObj) {
+	const (
+		pollInterval = 50 * time.Millisecond
+		quietPolls   = 6
+		maxWait      = 30 * time.Second
+	)
+
+	lastSize := int64(-1)
+	quiet := 0
+	for deadline := time.Now().Add(maxWait); time.Now().Before(deadline); {
+		br.mutex.Lock()
+		statName := br.fileName
+		streamDone := br.streamComplete()
+		readSiz := br.savFileSiz
+		br.mutex.Unlock()
+
+		info, err := os.Stat(statName)
+		if err != nil {
+			return
+		}
+
+		size := info.Size()
+		if size == lastSize {
+			quiet++
+		} else {
+			quiet = 0
+			lastSize = size
+		}
+
+		if readSiz >= size && (streamDone || quiet >= quietPolls) {
+			return
+		}
+
+		time.Sleep(pollInterval)
+	}
 }
 
 // waitForInput waits for enough file data to render a page.

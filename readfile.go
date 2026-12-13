@@ -108,6 +108,7 @@ func readFile(br *browseObj, ch chan bool) {
 	var rereadDetected bool
 	var partialLinePublished bool
 	var partialLineOffset int64
+	var sawDone bool // the stream's done channel has been seen closed
 
 	entered = true
 
@@ -434,9 +435,34 @@ func readFile(br *browseObj, ch chan bool) {
 			br.mutex.Unlock()
 		}
 
-		time.Sleep(time.Second)
+		// Wait for the next check. A stream's producer cuts the wait short
+		// when it ends or writes more; wake-ups are spaced out so a fast
+		// producer does not keep the reader rescanning.
+		br.mutex.Lock()
+		done, wake := br.stdinDone, br.stdinWake
+		br.mutex.Unlock()
+		if sawDone {
+			done = nil // closed: would wake every time
+		}
+		if done == nil && wake == nil {
+			time.Sleep(time.Second)
+			continue
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-done:
+			sawDone = true
+		case <-wake:
+			time.Sleep(readWakeSpacing)
+		case <-timer.C:
+		}
+		timer.Stop()
 	}
 }
+
+// readWakeSpacing is the least time between reader passes woken by a
+// stream producer.
+const readWakeSpacing = 50 * time.Millisecond
 
 // streamComplete reports producer completion for the active stream. Callers
 // hold br.mutex so stdinDone cannot change underneath the reader.

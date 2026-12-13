@@ -23,6 +23,22 @@ import (
 // processPipeInput handles input piped on stdin into a temporary file for browsing.
 // It returns false when the stream ends before producing any data.
 func processPipeInput(br *browseObj) bool {
+	// A file redirected to stdin (as the F command does) is wrapped and
+	// followed like a named file, but as stdin saves no session or history.
+	if br.modeWrap {
+		if info, err := os.Stdin.Stat(); err == nil && info.Mode().IsRegular() {
+			if info.Size() == 0 {
+				return false
+			}
+			// the path at startup, to notice the file being replaced
+			path, _ := os.Readlink("/proc/self/fd/0")
+			br.currentList = []string{path}
+			br.listAtStart = true
+			browseWrapped(br, os.Stdin, path, "          ")
+			return true
+		}
+	}
+
 	var first [1]byte
 	n, readErr := os.Stdin.Read(first[:])
 	if n == 0 {
@@ -48,12 +64,16 @@ func processPipeInput(br *browseObj) bool {
 	}
 
 	done := make(chan struct{})
+	var wake chan struct{}
+	if br.modeWrap {
+		wake = make(chan struct{}, 1)
+	}
 
 	// Goroutine owns fpStdin and closes it when stdin is exhausted
 	go func() {
 		if br.modeWrap {
 			br.wrapInto(io.MultiReader(bytes.NewReader(first[:n]), os.Stdin),
-				fpStdin, "standard input")
+				fpStdin, "standard input", wake)
 		} else {
 			br.readStdin(os.Stdin, fpStdin)
 		}
@@ -64,14 +84,16 @@ func processPipeInput(br *browseObj) bool {
 	// Save arg list
 	br.currentList = []string{fpStdin.Name()}
 	br.listAtStart = true
-	browseStream(br, fpStdin.Name(), "          ", done)
+	browseStream(br, fpStdin.Name(), "          ", done, wake)
 	return true
 }
 
 // browseStream keeps a temporary stream alive across nested file lists. The
 // producer owns done, so completion while another file is active is not lost
-// or confused with a nested decompressor's completion.
-func browseStream(br *browseObj, fileName, title string, done <-chan struct{}) {
+// or confused with a nested decompressor's completion. A producer that can
+// say when it has written more passes wake (else nil) so the reader picks it
+// up at once.
+func browseStream(br *browseObj, fileName, title string, done, wake <-chan struct{}) {
 	for {
 		fp, err := os.Open(fileName)
 		if err != nil {
@@ -80,6 +102,7 @@ func browseStream(br *browseObj, fileName, title string, done <-chan struct{}) {
 		}
 		br.mutex.Lock()
 		br.stdinDone = done
+		br.stdinWake = wake
 		br.mutex.Unlock()
 		browseFile(br, fp, fileName, title, true)
 		if br.listAction != LIST_ACTION_RESUME {
@@ -112,7 +135,9 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 
 	// with -w the decompressed output is wrapped on its way to tmp
 	var pr, pw *os.File
+	var wake chan struct{}
 	if br.modeWrap {
+		wake = make(chan struct{}, 1)
 		pr, pw, err = os.Pipe()
 		if err != nil {
 			tmp.Close()
@@ -143,7 +168,7 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 
 	go func() {
 		if pr != nil {
-			br.wrapInto(pr, tmp, dispName)
+			br.wrapInto(pr, tmp, dispName, wake)
 			pr.Close()
 		}
 		if err := cmd.Wait(); err != nil {
@@ -155,43 +180,56 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	}()
 
 	updateHistory(absPath, fileHistory)
-	browseStream(br, tmp.Name(), title, done)
+	browseStream(br, tmp.Name(), title, done, wake)
 
 	if br.saveRC {
 		br.saveStreamRcFile(tmp.Name(), absPath)
 	}
 }
 
-// processWrappedFile browses fp with long lines wrapped (-w). The wrapped text
-// is written to a temp file in the background and browsed as a stream, like a
-// decompressed file. It takes ownership of fp.
+// processWrappedFile browses fp with long lines wrapped (-w), following it
+// for new lines until browsing it ends. It takes ownership of fp.
 func processWrappedFile(br *browseObj, fp *os.File, absPath, title string) {
+	updateHistory(absPath, fileHistory)
+	tmpName := browseWrapped(br, fp, absPath, title)
+
+	if tmpName != "" && br.saveRC {
+		br.saveStreamRcFile(tmpName, absPath)
+	}
+}
+
+// browseWrapped browses fp with long lines wrapped. The wrapped text is
+// written to a temp file in the background and browsed as a stream, like a
+// decompressed file; fp is followed for new lines, and path (if known) for
+// rotation, until browsing ends. It takes ownership of fp and returns the
+// temp file's name, or "" if browsing could not start.
+func browseWrapped(br *browseObj, fp *os.File, path, title string) string {
+	dispName := lastNChars(path, br.dispWidth)
+	if path == "" {
+		dispName = "standard input"
+	}
+
 	tmp, err := os.CreateTemp("", "browse")
 	if err != nil {
 		fp.Close()
 		br.userAnyKey(fmt.Sprintf("%s %s: cannot create temp file ... [press any key] %s",
-			MSG_RED, lastNChars(absPath, br.dispWidth), VIDOFF))
-		return
+			MSG_RED, dispName, VIDOFF))
+		return ""
 	}
 	defer os.Remove(tmp.Name())
 
 	done := make(chan struct{})
-
-	dispName := lastNChars(absPath, br.dispWidth)
+	wake := make(chan struct{}, 1)
+	stop := make(chan struct{})
 
 	go func() {
-		br.wrapInto(fp, tmp, dispName)
-		fp.Close()
+		br.wrapFile(fp, path, tmp, done, wake, stop, dispName)
 		tmp.Close()
-		close(done)
 	}()
 
-	updateHistory(absPath, fileHistory)
-	browseStream(br, tmp.Name(), title, done)
-
-	if br.saveRC {
-		br.saveStreamRcFile(tmp.Name(), absPath)
-	}
+	browseStream(br, tmp.Name(), title, done, wake)
+	close(stop)
+	return tmp.Name()
 }
 
 // processFileList iterates through a list of files and opens them for browsing.
