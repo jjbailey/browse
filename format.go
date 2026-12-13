@@ -154,11 +154,23 @@ func (w *lineWrapper) flush() error {
 	return err
 }
 
+// wrapLineMax is the most of one line the wrapper keeps; the rest of a longer
+// line is skipped, so a file with a huge line (say, minified JSON) cannot use
+// unbounded memory. Unwrapped browsing shows only READBUFSIZ of a line.
+const wrapLineMax = 1 << 20
+
+// keepPart appends frag to partial, keeping at most wrapLineMax bytes.
+func keepPart(partial, frag []byte) []byte {
+	room := wrapLineMax - len(partial)
+	return append(partial, frag[:max(0, min(len(frag), room))]...)
+}
+
 // copyLines wraps each complete line read from r until r has no more input.
 // partial is the start of a line held from an earlier call; the unterminated
 // end of the input is returned the same way, as more of it may still arrive.
-// n counts the bytes read. Output is flushed whenever r's buffer runs dry,
-// so lines from a slow producer show as they arrive.
+// Lines are cut at wrapLineMax. n counts the bytes read. Output is flushed
+// whenever r's buffer runs dry, so lines from a slow producer show as they
+// arrive.
 func (w *lineWrapper) copyLines(r *bufio.Reader, partial []byte) (rest []byte, n int64, err error) {
 	for {
 		// ReadSlice avoids a copy per line; its result is only valid
@@ -166,11 +178,11 @@ func (w *lineWrapper) copyLines(r *bufio.Reader, partial []byte) (rest []byte, n
 		frag, err := r.ReadSlice('\n')
 		n += int64(len(frag))
 		if err == bufio.ErrBufferFull {
-			partial = append(partial, frag...)
+			partial = keepPart(partial, frag)
 			continue
 		}
 		if err != nil {
-			partial = append(partial, frag...)
+			partial = keepPart(partial, frag)
 			if err == io.EOF {
 				err = nil
 			}
@@ -180,7 +192,7 @@ func (w *lineWrapper) copyLines(r *bufio.Reader, partial []byte) (rest []byte, n
 			return partial, n, err
 		}
 		if len(partial) > 0 {
-			partial = append(partial, frag...)
+			partial = keepPart(partial, frag)
 			w.writeLine(partial)
 			partial = partial[:0]
 		} else {
@@ -230,15 +242,21 @@ func (br *browseObj) wrapInto(src io.Reader, dst io.Writer, dispName string, not
 const wrapFollowInterval = 500 * time.Millisecond
 
 // wrapFile wraps fp into dst for -w and closes done once the file's current
-// contents are written; notify is signalled whenever output is written. It then follows the file, as browse does for an
-// unwrapped file: complete lines added later are wrapped onto dst, and a
-// file that is truncated or replaced (log rotation) is followed from its
-// start, numbered from 1. It returns when stop is closed. It takes ownership
-// of fp.
-func (br *browseObj) wrapFile(fp *os.File, path string, dst io.Writer,
+// contents are written; notify is signalled whenever output is written. It
+// then follows the file, as browse does for an unwrapped file: complete
+// lines added later are wrapped onto dst. When the file is truncated or
+// replaced (log rotation), the view starts over like an unwrapped one: the
+// file is wrapped from its start into a new temp file renamed over dst, which
+// the reader sees as a replaced file and re-reads. It returns when stop is
+// closed. It takes ownership of fp and dst.
+func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File,
 	done chan<- struct{}, notify chan<- struct{}, stop <-chan struct{}, dispName string) {
-	defer func() { fp.Close() }()
+	defer func() {
+		fp.Close()
+		dst.Close()
+	}()
 
+	dstName := dst.Name() // replacements are renamed to this name
 	w := newLineWrapper(dst, br.wrapWidth(), br.wrapNumbers)
 	w.notify = notify
 	r := bufio.NewReaderSize(fp, 64*1024)
@@ -276,33 +294,35 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst io.Writer,
 			return
 		}
 
-		restart := ""
+		restart := false
 		if pathInfo, err := os.Stat(path); err == nil && !os.SameFile(pathInfo, fpInfo) {
-			// finish the old file, then follow its replacement
-			if _, _, err := w.copyLines(r, partial); err != nil {
-				fail(err)
-				return
-			}
 			newFp, err := os.Open(path)
 			if err != nil {
 				continue
 			}
 			fp.Close()
 			fp = newFp
-			restart = "file replaced"
+			restart = true
 		} else if fpInfo.Size() < offset {
 			if _, err := fp.Seek(0, io.SeekStart); err != nil {
 				fail(err)
 				return
 			}
-			restart = "file truncated"
+			restart = true
 		}
-		if restart != "" {
+		if restart {
+			newDst, err := replaceTemp(dstName)
+			if err != nil {
+				fail(err)
+				return
+			}
+			dst.Close()
+			dst = newDst
+			w.out.Reset(dst)
 			r.Reset(fp)
 			offset = 0
 			partial = nil
 			w.lineNo = 0
-			br.postMessage(fmt.Sprintf("%s: %s", dispName, restart), MSG_ORANGE)
 		}
 
 		var n int64
@@ -313,6 +333,21 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst io.Writer,
 			return
 		}
 	}
+}
+
+// replaceTemp creates an empty temp file and renames it to name, so a reader
+// of name sees a new file rather than the old file's contents changing.
+func replaceTemp(name string) (*os.File, error) {
+	f, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(f.Name(), name); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, err
+	}
+	return f, nil
 }
 
 // wrapPieces splits line at whitespace into pieces no wider than width

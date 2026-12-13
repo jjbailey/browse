@@ -222,13 +222,19 @@ func browseWrapped(br *browseObj, fp *os.File, path, title string) string {
 	wake := make(chan struct{}, 1)
 	stop := make(chan struct{})
 
+	finished := make(chan struct{})
+
 	go func() {
 		br.wrapFile(fp, path, tmp, done, wake, stop, dispName)
-		tmp.Close()
+		close(finished)
 	}()
 
 	browseStream(br, tmp.Name(), title, done, wake)
+
+	// stop the wrapper before the temp file is removed, so a restart
+	// cannot leave a new temp file behind
 	close(stop)
+	<-finished
 	return tmp.Name()
 }
 

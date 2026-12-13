@@ -103,8 +103,14 @@ func (br *browseObj) scrollUp(count int) {
 	}
 }
 
-// tryScroll attempts a small scroll when the target is nearby.
+// tryScroll attempts a small scroll when the target is nearby. Scrolling
+// needs a page already on screen; before the first page is drawn (lastRow 0)
+// it would build the page a line at a time.
 func (br *browseObj) tryScroll(sop int) bool {
+	if br.lastRow == 0 {
+		return false
+	}
+
 	if sop > br.firstRow {
 		if diff := sop - br.firstRow; diff <= br.dispRows>>2 {
 			br.scrollDown(diff)

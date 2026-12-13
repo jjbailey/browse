@@ -632,9 +632,8 @@ Wrapped files are followed like any other file, so \f[V]-f -w\f[R] and
 \f[V]-F -w\f[R] work on growing logs.
 New lines are wrapped as they are written; a line still being written
 appears once it is complete.
-If the file is truncated or replaced, as in log rotation,
-\f[B]browse\f[R] says so and continues from the start of the new file,
-numbering from 1.
+If the file is truncated or replaced, as in log rotation, the view
+starts over with the new contents, as it does without \f[V]-w\f[R].
 Other changes, such as edits to lines already shown, appear only when
 the file is opened again.
 .PP

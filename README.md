@@ -283,9 +283,9 @@ the wrapped text, so `#` is not needed.
 Wrapped files are followed like any other file, so `-f -w` and `-F -w` work on
 growing logs. New lines are wrapped as they are written; a line still being
 written appears once it is complete. If the file is truncated or replaced, as
-in log rotation, **browse** says so and continues from the start of the new
-file, numbering from 1. Other changes, such as edits to lines already shown,
-appear only when the file is opened again.
+in log rotation, the view starts over with the new contents, as it does
+without `-w`. Other changes, such as edits to lines already shown, appear only
+when the file is opened again.
 
 **browse** does the wrapping itself, so no external `fmt` command is needed.
 
