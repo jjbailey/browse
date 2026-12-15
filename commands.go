@@ -123,6 +123,40 @@ const (
 	SCROLL_CONT = 2
 )
 
+// parseCommandInput extracts one complete key. A zero consumed count means
+// an escape sequence needs more bytes; unknown sequences are discarded.
+func parseCommandInput(input []byte) (key []byte, consumed int) {
+	if len(input) == 0 {
+		return nil, 0
+	}
+	if input[0] != '\x1b' {
+		return input[:1], 1
+	}
+	sequences := []string{VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_CTRL_LEFT, VK_CTRL_RIGHT,
+		VK_HOME, VK_HOME_1, VK_END, VK_END_1, VK_PRIOR, VK_NEXT}
+	for _, seq := range sequences {
+		if strings.HasPrefix(string(input), seq) {
+			return input[:len(seq)], len(seq)
+		}
+		if strings.HasPrefix(seq, string(input)) {
+			return nil, 0
+		}
+	}
+	if len(input) > 1 && input[1] == '[' {
+		for i := 2; i < len(input); i++ {
+			if input[i] >= 0x40 && input[i] <= 0x7e {
+				return nil, i + 1
+			}
+		}
+		if len(input) < 32 {
+			return nil, 0
+		}
+		return nil, len(input)
+	}
+	// An isolated escape must not consume the next ordinary command.
+	return nil, 1
+}
+
 // commands is the main input loop for browsing and command handling.
 func commands(br *browseObj) {
 	var searchCompileErr error
@@ -155,7 +189,7 @@ func commands(br *browseObj) {
 		br.pageCurrent()
 	}
 
-	if br.fromStdin && br.mapSiz < br.dispRows {
+	if br.fromStdin && br.currentMapSize() < br.dispRows {
 		// wait again for a full page
 		waitForInput(br)
 	}
@@ -167,30 +201,40 @@ func commands(br *browseObj) {
 	// handle panic
 	defer handlePanic(br)
 
-	b := make([]byte, 6) // max length of any key press
+	b := make([]byte, 6) // max length of a recognized key sequence
+	var keyInput []byte
+	var keyStarted time.Time
 
 	for {
-		// scan for input -- compare full escape sequences
-
-		for i := range b {
-			b[i] = 0
-		}
-		var n int
-		var err error
+		// Read one byte at a time so commands that open a prompt do not
+		// consume that prompt's input. Keep fragmented escape sequences.
+		var one [1]byte
+		var count int
 		if len(br.pendingInput) > 0 {
-			// replay keys typed while a search was running
-			n = copy(b, br.pendingInput)
-			br.pendingInput = br.pendingInput[n:]
+			one[0] = br.pendingInput[0]
+			br.pendingInput = br.pendingInput[1:]
+			count = 1
 		} else {
-			n, err = br.tty.Read(b)
+			count, _ = br.tty.Read(one[:])
 		}
+		if count > 0 {
+			if len(keyInput) == 0 {
+				keyStarted = time.Now()
+			}
+			keyInput = append(keyInput, one[0])
+		} else if len(keyInput) > 0 && time.Since(keyStarted) > 500*time.Millisecond {
+			keyInput = nil
+		}
+		key, used := parseCommandInput(keyInput)
+		n := copy(b, key)
+		keyInput = keyInput[used:]
 
 		// apply display work posted by the reader goroutine
 		br.drainDisplayEvents()
 
 		// continuous modes
 
-		if err != nil || n == 0 {
+		if n == 0 {
 			switch br.modeScroll {
 
 			case MODE_SCROLL_UP:
@@ -814,45 +858,26 @@ func fieldsQuoted(s string) []string {
 	return fields
 }
 
-// waitForStreamEnd waits until a stream's contents so far have been read, so
-// follow and tail modes start at the end. Otherwise a large wrapped or
-// decompressed file starts near the top and follow mode crawls toward the
-// end. A stream that never ends (a pipe from tail -f) counts as read once its
-// temp file has stopped growing briefly and the reader has caught up.
+// waitForStreamEnd waits for the reader to map a snapshot of the stream.
+// A live producer need not become quiet before the user can interact.
 func waitForStreamEnd(br *browseObj) {
-	const (
-		pollInterval = 50 * time.Millisecond
-		quietPolls   = 6
-		maxWait      = 30 * time.Second
-	)
-
-	lastSize := int64(-1)
-	quiet := 0
-	for deadline := time.Now().Add(maxWait); time.Now().Before(deadline); {
+	br.mutex.Lock()
+	name := br.fileName
+	br.mutex.Unlock()
+	info, err := os.Stat(name)
+	if err != nil {
+		return
+	}
+	target := info.Size()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
 		br.mutex.Lock()
-		statName := br.fileName
-		streamDone := br.streamComplete()
-		readSiz := br.savFileSiz
+		read := br.savFileSiz
 		br.mutex.Unlock()
-
-		info, err := os.Stat(statName)
-		if err != nil {
+		if read >= target {
 			return
 		}
-
-		size := info.Size()
-		if size == lastSize {
-			quiet++
-		} else {
-			quiet = 0
-			lastSize = size
-		}
-
-		if readSiz >= size && (streamDone || quiet >= quietPolls) {
-			return
-		}
-
-		time.Sleep(pollInterval)
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

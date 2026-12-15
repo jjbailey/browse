@@ -412,12 +412,15 @@ func (br *browseObj) searchCancelled() bool {
 		return false
 	}
 
-	if bytes.IndexByte(buf[:n], SEARCH_CANCEL_KEY) >= 0 {
-		return true
+	cancelled := false
+	for _, key := range buf[:n] {
+		if key == SEARCH_CANCEL_KEY {
+			cancelled = true
+		} else {
+			br.pendingInput = append(br.pendingInput, key)
+		}
 	}
-
-	br.pendingInput = append(br.pendingInput, buf[:n]...)
-	return false
+	return cancelled
 }
 
 // searchDisplayTop positions the match with directional context.
@@ -519,6 +522,7 @@ type textSpan struct {
 // which begins sol bytes before content. When offscreen is set the line is
 // tinted to flag matches outside the visible slice.
 func appendHighlight(buf *bytes.Buffer, content []byte, matches [][]int, sol int, offscreen bool) {
+	content = safeTerminalText(content)
 	var hl []textSpan
 	for _, m := range matches {
 		// Empty matches have nothing to highlight.

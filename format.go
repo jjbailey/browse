@@ -265,12 +265,16 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File,
 	}
 
 	partial, offset, err := w.copyLines(r, nil)
+	var provisional bool
+	var provisionalStart int64
 	if err == nil && len(partial) > 0 {
-		// show an unterminated last line now; text added to it later
-		// appears as a line of its own
-		w.writeLine(partial)
-		err = w.flush()
-		partial = nil
+		// Show the initial partial line, retaining it so later bytes replace it.
+		provisionalStart, err = dst.Seek(0, io.SeekCurrent)
+		if err == nil {
+			w.writeLine(partial)
+			err = w.flush()
+			provisional = true
+		}
 	}
 	close(done)
 	if err != nil {
@@ -322,12 +326,53 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File,
 			r.Reset(fp)
 			offset = 0
 			partial = nil
+			provisional = false
 			w.lineNo = 0
 		}
 
+		// Rebuild the provisional tail in a replacement file. Replacing the
+		// inode makes the browsing reader invalidate its line map and cache.
+		var replacement *os.File
+		if provisional && fpInfo.Size() > offset {
+			replacement, err = os.CreateTemp(filepath.Dir(dstName), filepath.Base(dstName)+".*")
+			if err == nil {
+				_, err = io.CopyN(replacement, io.NewSectionReader(dst, 0, provisionalStart), provisionalStart)
+			}
+			if err != nil {
+				if replacement != nil {
+					os.Remove(replacement.Name())
+					replacement.Close()
+				}
+				fail(err)
+				return
+			}
+			w.out.Reset(replacement)
+			w.lineNo--
+		}
+
+		before := w.lineNo
 		var n int64
 		partial, n, err = w.copyLines(r, partial)
 		offset += n
+		if replacement != nil && err == nil {
+			provisional = w.lineNo == before
+			if provisional {
+				w.writeLine(partial)
+			}
+			err = w.flush()
+			if err == nil {
+				err = os.Rename(replacement.Name(), dstName)
+			}
+		}
+		if replacement != nil {
+			if err != nil {
+				os.Remove(replacement.Name())
+				replacement.Close()
+			} else {
+				dst.Close()
+				dst = replacement
+			}
+		}
 		if err != nil {
 			fail(err)
 			return

@@ -43,12 +43,12 @@ func (br *browseObj) pageHeader() {
 	availableWidth := br.dispWidth - 4
 
 	// Prepare title with ellipsis if needed
-	dispTitle := br.title
-	if len(br.title) > availableWidth {
+	dispTitle := string(safeTerminalText([]byte(br.title)))
+	if len(dispTitle) > availableWidth {
 		// Calculate start index for the title substring
 		// Leave room for ellipsis (3 chars) and some title text
-		startIndex := min(max(len(br.title)-(availableWidth-7), 0), len(br.title))
-		dispTitle = "..." + br.title[startIndex:]
+		startIndex := min(max(len(dispTitle)-(availableWidth-7), 0), len(dispTitle))
+		dispTitle = "..." + dispTitle[startIndex:]
 	}
 
 	// Calculate padding for centering

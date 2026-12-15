@@ -33,6 +33,29 @@ func oscOpen(url string) string {
 	return "\033]8;;" + url + "\033\\"
 }
 
+// safeTerminalText replaces terminal control characters without changing byte
+// offsets, which keeps search highlights aligned with the original text.
+func safeTerminalText(data []byte) []byte {
+	var out []byte
+	for i := 0; i < len(data); {
+		r, size := utf8.DecodeRune(data[i:])
+		unsafe := r < 0x20 || r >= 0x7f && r <= 0x9f || r == utf8.RuneError && size == 1 && data[i] >= 0x80 && data[i] <= 0x9f
+		if unsafe {
+			if out == nil {
+				out = bytes.Clone(data)
+			}
+			for j := i; j < i+size; j++ {
+				out[j] = '?'
+			}
+		}
+		i += size
+	}
+	if out != nil {
+		return out
+	}
+	return data
+}
+
 // expandTabs replaces tabs, carriage returns, and form feeds with spaces.
 // dst is a caller-owned scratch slice that is grown and reused across calls;
 // the returned slice aliases either data (no expansion needed) or dst, and is

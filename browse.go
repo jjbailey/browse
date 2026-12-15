@@ -11,6 +11,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -130,7 +131,9 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	}
 	defer os.Remove(tmp.Name())
 
-	cmd := exec.Command(prog, args...)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, prog, args...)
 	cmd.Stdout = tmp
 
 	// with -w the decompressed output is wrapped on its way to tmp
@@ -171,7 +174,7 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 			br.wrapInto(pr, tmp, dispName, wake)
 			pr.Close()
 		}
-		if err := cmd.Wait(); err != nil {
+		if err := cmd.Wait(); err != nil && ctx.Err() == nil {
 			br.postMessage(fmt.Sprintf("%s: decompressor failed: %v",
 				dispName, err), MSG_ORANGE)
 		}
@@ -181,6 +184,8 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 
 	updateHistory(absPath, fileHistory)
 	browseStream(br, tmp.Name(), title, done, wake)
+	cancel()
+	<-done
 
 	if br.saveRC {
 		br.saveStreamRcFile(tmp.Name(), absPath)

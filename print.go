@@ -303,7 +303,7 @@ func (br *browseObj) drawStatus(msg, color string) {
 	sb.Grow(len(msg) + len(color) + len(VIDOFF) + 8)
 	sb.WriteString(color)
 	sb.WriteByte(' ')
-	sb.WriteString(msg)
+	sb.Write(safeTerminalText([]byte(msg)))
 	sb.WriteByte(' ')
 	sb.WriteString(VIDOFF)
 	os.Stdout.WriteString(sb.String())
