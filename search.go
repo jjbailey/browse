@@ -522,7 +522,7 @@ type textSpan struct {
 // which begins sol bytes before content. When offscreen is set the line is
 // tinted to flag matches outside the visible slice.
 func appendHighlight(buf *bytes.Buffer, content []byte, matches [][]int, sol int, offscreen bool) {
-	content = safeTerminalText(content)
+	content = sanitizeTerminalText(content, true)
 	var hl []textSpan
 	for _, m := range matches {
 		// Empty matches have nothing to highlight.
@@ -531,6 +531,38 @@ func appendHighlight(buf *bytes.Buffer, content []byte, matches [][]int, sol int
 		}
 
 		hl = append(hl, textSpan{max(m[0], sol) - sol, m[1] - sol})
+	}
+	// A regex can match inside an SGR sequence. Never insert a highlight
+	// escape into the middle of one, which would corrupt both sequences.
+	if len(hl) != 0 {
+		j := 0
+		for i := 0; i < len(content); i++ {
+			end := sgrEnd(content, i)
+			if end == i {
+				continue
+			}
+			for j < len(hl) && hl[j].end <= i {
+				j++
+			}
+			for k := j; k < len(hl) && hl[k].start < end; k++ {
+				if hl[k].start > i {
+					hl[k].start = i
+				}
+				if hl[k].end < end {
+					hl[k].end = end
+				}
+			}
+			i = end - 1
+		}
+		merged := hl[:0]
+		for _, span := range hl {
+			if len(merged) > 0 && span.start <= merged[len(merged)-1].end {
+				merged[len(merged)-1].end = max(merged[len(merged)-1].end, span.end)
+			} else {
+				merged = append(merged, span)
+			}
+		}
+		hl = merged
 	}
 
 	// Find URLs in the raw text; searching after highlighting would stop

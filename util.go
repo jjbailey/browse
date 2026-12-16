@@ -36,8 +36,38 @@ func oscOpen(url string) string {
 // safeTerminalText replaces terminal control characters without changing byte
 // offsets, which keeps search highlights aligned with the original text.
 func safeTerminalText(data []byte) []byte {
+	return sanitizeTerminalText(data, false)
+}
+
+// sgrEnd returns the end of an ANSI SGR sequence starting at i, or i if
+// there is no complete sequence. SGR changes display attributes only.
+func sgrEnd(data []byte, i int) int {
+	if i+1 >= len(data) || data[i] != '\033' || data[i+1] != '[' {
+		return i
+	}
+	for j := i + 2; j < len(data); j++ {
+		switch c := data[j]; {
+		case c == 'm':
+			return j + 1
+		case c >= '0' && c <= '9' || c == ';' || c == ':':
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// sanitizeTerminalText preserves SGR sequences in file content when requested,
+// while replacing other controls without changing search match offsets.
+func sanitizeTerminalText(data []byte, allowSGR bool) []byte {
 	var out []byte
 	for i := 0; i < len(data); {
+		if allowSGR && data[i] == '\033' {
+			if end := sgrEnd(data, i); end != i {
+				i = end
+				continue
+			}
+		}
 		r, size := utf8.DecodeRune(data[i:])
 		unsafe := r < 0x20 || r >= 0x7f && r <= 0x9f || r == utf8.RuneError && size == 1 && data[i] >= 0x80 && data[i] <= 0x9f
 		if unsafe {
