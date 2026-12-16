@@ -68,7 +68,11 @@ func (br *browseObj) pageHeader() {
 	sb.WriteString(EXITGRAPHICS)
 
 	// title
-	sb.WriteString(VIDBOLDREV)
+	if br.modeWrap {
+		sb.WriteString(TITLE_WRAP)
+	} else {
+		sb.WriteString(TITLE_STD)
+	}
 	sb.WriteString(" ")
 	sb.WriteString(dispTitle)
 	sb.WriteString(" ")

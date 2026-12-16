@@ -22,13 +22,13 @@ import (
 	"unicode/utf8"
 )
 
-// runFormat wraps the current file to the screen width and opens the
+// runWrap wraps the current file to the screen width and opens the
 // results in a new browse session.
-func (br *browseObj) runFormat() {
+func (br *browseObj) runWrap() {
 	// Snapshot fileName under the lock; the reader goroutine may rotate it.
 	fileName := br.currentFileName()
 
-	// Check if file exists before attempting to format
+	// Check if file exists before attempting to wrap it.
 	_, err := os.Stat(fileName)
 	if err != nil {
 		br.printMessage("File does not exist", MSG_ORANGE)
@@ -41,7 +41,7 @@ func (br *browseObj) runFormat() {
 		return
 	}
 
-	cmd := br.formatCommand(brPath, fileName)
+	cmd := br.wrapCommand(brPath, fileName)
 
 	// Display command preview
 	moveCursor(br.dispHeight, 1, true)
@@ -53,11 +53,11 @@ func (br *browseObj) runFormat() {
 	br.resizeWindow()
 }
 
-// formatCommand builds the command that browses fileName with long lines
+// wrapCommand builds the command that browses fileName with long lines
 // wrapped (-w), numbered when line numbers are on. The file is read on stdin
 // so the nested session, like any piped one, saves no session or history.
-func (br *browseObj) formatCommand(brPath, fileName string) string {
-	title := "format"
+func (br *browseObj) wrapCommand(brPath, fileName string) string {
+	title := br.title
 	brOpts := "-w"
 	if br.modeNumbers {
 		brOpts += " -n"
@@ -65,9 +65,9 @@ func (br *browseObj) formatCommand(brPath, fileName string) string {
 	if !br.fromStdin {
 		// aesthetical
 		if br.title == filepath.Base(fileName) {
-			title += " " + filepath.Base(fileName)
+			title = filepath.Base(fileName)
 		} else {
-			title += " " + abbreviateFileName(fileName, br.dispWidth*3/4)
+			title = abbreviateFileName(fileName, br.dispWidth*3/4)
 		}
 	}
 
@@ -354,6 +354,15 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File,
 		var n int64
 		partial, n, err = w.copyLines(r, partial)
 		offset += n
+		if restart && err == nil && len(partial) > 0 {
+			// Treat a restarted file's partial tail like an initial one.
+			provisionalStart, err = dst.Seek(0, io.SeekCurrent)
+			if err == nil {
+				w.writeLine(partial)
+				err = w.flush()
+				provisional = true
+			}
+		}
 		if replacement != nil && err == nil {
 			provisional = w.lineNo == before
 			if provisional {

@@ -24,7 +24,7 @@ import (
 // processPipeInput handles input piped on stdin into a temporary file for browsing.
 // It returns false when the stream ends before producing any data.
 func processPipeInput(br *browseObj) bool {
-	// A file redirected to stdin (as the F command does) is wrapped and
+	// A file redirected to stdin (as the W command does) is wrapped and
 	// followed like a named file, but as stdin saves no session or history.
 	if br.modeWrap {
 		if info, err := os.Stdin.Stat(); err == nil && info.Mode().IsRegular() {

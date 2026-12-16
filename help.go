@@ -44,7 +44,7 @@ func (br *browseObj) printHelp() {
 		"  n N                                Repeat search forward/reverse           ",
 		"  i I V                              Ignore-case/Fixed-string/grep -v        ",
 		"  a A                                Print browse list/stack                 ",
-		"  F                                  Wrap long lines of the current file     ",
+		"  W                                  Wrap long lines of the current file     ",
 		"  &                                  Run 'grep -P' (or -F) for pattern       ",
 		"  p P                                Print/Clear search pattern              ",
 		"  !                                  bash command                            ",

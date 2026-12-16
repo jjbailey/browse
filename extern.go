@@ -73,7 +73,7 @@ const (
 
 // ─── Color Modes ────────────────────────────────────────────────────
 
-// Color/attribute escape sequences.
+// Color/attribute escape sequences. Some are unsued.
 const (
 	_VID_BLINK = "\033[5m"
 	_VID_BOLD  = "\033[1m"
@@ -92,6 +92,7 @@ const (
 	_VID_ORANGE_BG = "\033[1;48;5;208m"
 	_VID_RED_BG    = "\033[1;48;5;124m"
 	_VID_WHITE_BG  = "\033[1;48;5;15m"
+	_VID_YELLOW_BG = "\033[1;48;5;220m"
 )
 
 // ─── Meaningful Attribute Groupings ─────────────────────────────────
@@ -106,6 +107,9 @@ const (
 	MSG_GREEN  = _VID_BOLD + _VID_BLACK_FG + _VID_GREEN_BG
 	MSG_ORANGE = _VID_BOLD + _VID_BLACK_FG + _VID_ORANGE_BG
 	MSG_RED    = _VID_BOLD + _VID_WHITE_FG + _VID_RED_BG
+
+	TITLE_STD  = _VID_BOLD + _VID_BLACK_FG + _VID_WHITE_BG
+	TITLE_WRAP = _VID_BOLD + _VID_BLACK_FG + _VID_YELLOW_BG
 )
 
 // ─── Scrolling Modes ────────────────────────────────────────────────

@@ -188,7 +188,7 @@ Some commands use external programs:
 - `&` uses `grep -P` for regex searches, so the installed `grep` must support
   `-P` (commonly GNU grep built with PCRE support). Fixed-string mode uses
   `grep -F` instead.
-- `!`, `&`, and `F` run commands through `bash`, which must be available in
+- `!`, `&`, and `W` run commands through `bash`, which must be available in
   `PATH`.
 
 Compressed-file decompressor requirements are listed in
@@ -217,7 +217,7 @@ Compressed-file decompressor requirements are listed in
 | `#`                | Toggle line numbers                              |
 | `%`, `=`, `Ctrl+G` | Show file position                               |
 | `!`                | Run a shell command                              |
-| `F`                | Wrap long lines of current file in a new session |
+| `W`                | Wrap long lines of current file in a new session |
 | `c`                | Print current working directory                  |
 | `C`                | Change working directory                         |
 | `h`                | Show the help screen                             |
@@ -266,7 +266,7 @@ most immediately resumable parent is listed first; for example, while viewing
 
 ### Wrapping Long Lines
 
-Press `F` to view the current file with long lines wrapped to the screen
+Press `W` to view the current file with long lines wrapped to the screen
 width in a new session. The file itself is not changed. Lines are split at
 whitespace, and a word too long for the screen is left whole. Wrapped lines
 keep the indentation of the line they came from, and spacing within a line

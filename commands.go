@@ -81,7 +81,8 @@ const (
 	CMD_ARGLIST   = 'a'
 	CMD_STACK     = 'A'
 	CMD_BASH      = '!'
-	CMD_FORMAT    = 'F'
+	CMD_WRAP      = 'W'
+	CMD_WRAP_1    = 'F'
 	CMD_GREP      = '&'
 	CMD_HELP      = 'h'
 	CMD_MANPAGE   = 'H'
@@ -502,9 +503,8 @@ func commands(br *browseObj) {
 		case CMD_BASH:
 			br.bashCommand()
 
-		case CMD_FORMAT:
-			// fmt -s
-			br.runFormat()
+		case CMD_WRAP, CMD_WRAP_1:
+			br.runWrap()
 
 		case CMD_GREP:
 			// grep -P pattern
