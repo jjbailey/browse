@@ -287,7 +287,7 @@ in log rotation, the view starts over with the new contents, as it does
 without `-w`. Other changes, such as edits to lines already shown, appear only
 when the file is opened again.
 
-**browse** does the wrapping itself, so no external `fmt` command is needed.
+**browse** displays the title with a yellow background when in wrap mode.
 
 ### Re-Reading Files
 
