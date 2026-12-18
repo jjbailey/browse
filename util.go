@@ -255,6 +255,40 @@ func subCommandChars(input, char, repl string) string {
 	return sb.String()
 }
 
+// subPathChars is subCommandChars for file and directory names, which no
+// shell will unescape: an escaped char (\%) becomes the literal char, and
+// each \\ before the char becomes one backslash. Other backslashes are kept.
+func subPathChars(input, char, repl string) string {
+	target := rune(char[0])
+	var sb strings.Builder
+	slashRun := 0
+
+	for _, r := range input {
+		switch {
+
+		case r == '\\':
+			slashRun++
+
+		case r == target:
+			sb.WriteString(strings.Repeat(`\`, slashRun/2))
+			if slashRun%2 == 0 {
+				sb.WriteString(repl)
+			} else {
+				sb.WriteRune(r)
+			}
+			slashRun = 0
+
+		default:
+			sb.WriteString(strings.Repeat(`\`, slashRun))
+			slashRun = 0
+			sb.WriteRune(r)
+		}
+	}
+
+	sb.WriteString(strings.Repeat(`\`, slashRun))
+	return sb.String()
+}
+
 // resolveSymlink resolves symlinks and returns a clean path.
 func resolveSymlink(path string) (string, error) {
 	if path == "" {

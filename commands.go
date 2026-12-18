@@ -674,7 +674,7 @@ func dirCommand(br *browseObj) bool {
 		br.mutex.Lock()
 		curFile := br.fileName
 		br.mutex.Unlock()
-		newDir = subCommandChars(newDir, "%", filepath.Dir(curFile))
+		newDir = subPathChars(newDir, "%", filepath.Dir(curFile))
 	}
 
 	// Handle "cd -"
@@ -738,7 +738,7 @@ func fileCommand(br *browseObj) bool {
 	tokens := fieldsQuoted(newFile)
 	currentFile := br.currentFileName()
 	for i, tok := range tokens {
-		tokens[i] = subCommandChars(tok, "%", currentFile)
+		tokens[i] = subPathChars(tok, "%", currentFile)
 	}
 	if len(tokens) == 0 {
 		br.pageCurrent()
