@@ -236,6 +236,13 @@ func commands(br *browseObj) {
 		// continuous modes
 
 		if n == 0 {
+			if count > 0 {
+				// partial key sequence (e.g. ESC [ of an arrow key):
+				// don't advance a continuous mode until the key is complete,
+				// or toggling a mode off with an arrow overshoots
+				continue
+			}
+
 			switch br.modeScroll {
 
 			case MODE_SCROLL_UP:
