@@ -43,14 +43,7 @@ func (br *browseObj) runWrap() {
 
 	cmd := br.wrapCommand(brPath, fileName)
 
-	// Display command preview
-	moveCursor(br.dispHeight, 1, true)
-	fmt.Printf("---\n%s%s%s\n", LINEWRAPON, shellPrompt(), cmd)
-
-	// Run command in a PTY
-	resetScrRegion()
-	br.runInPty(cmd)
-	br.resizeWindow()
+	br.previewAndRun(cmd)
 }
 
 // wrapCommand builds the command that browses fileName with long lines
@@ -204,11 +197,6 @@ func (w *lineWrapper) copyLines(r *bufio.Reader, partial []byte) (rest []byte, n
 			}
 		}
 	}
-}
-
-// fmtStream wraps all of in to dst, including an unterminated last line.
-func fmtStream(in io.Reader, dst io.Writer, width int, numbers bool) error {
-	return newLineWrapper(dst, width, numbers).wrapAll(in)
 }
 
 // wrapAll wraps all of in, including an unterminated last line.

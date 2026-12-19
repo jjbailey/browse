@@ -59,14 +59,7 @@ func (br *browseObj) runGrep() {
 
 	cmd := br.grepCommand(grepPath, brPath, fileName)
 
-	// Display command preview
-	moveCursor(br.dispHeight, 1, true)
-	fmt.Printf("---\n%s%s%s\n", LINEWRAPON, shellPrompt(), cmd)
-
-	// Run command in a PTY
-	resetScrRegion()
-	br.runInPty(cmd)
-	br.resizeWindow()
+	br.previewAndRun(cmd)
 }
 
 // grepCommand builds the shell pipeline that greps fileName for the current

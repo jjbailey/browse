@@ -295,9 +295,8 @@ func pathCompleterCandidates() []completionCandidate {
 			continue
 		}
 
-		for _, candidate := range matchFileCandidates(files, dir, "", false, onlyExec, 0, seenNames) {
-			pathCache.candidates = append(pathCache.candidates, candidate)
-		}
+		pathCache.candidates = append(pathCache.candidates,
+			matchFileCandidates(files, dir, "", false, onlyExec, 0, seenNames)...)
 	}
 
 	return pathCache.candidates

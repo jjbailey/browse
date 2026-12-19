@@ -77,13 +77,9 @@ func (br *browseObj) shownEOFState() bool {
 
 // printLine renders a single line by number, handling SOF/EOF markers.
 func (br *browseObj) printLine(lineno int) {
-	br.printLineWithMapSize(lineno, br.currentMapSize())
-}
-
-func (br *browseObj) printLineWithMapSize(lineno, mapSize int) {
 	lineBuf := lineBufPool.Get().(*bytes.Buffer)
 	lineBuf.Reset()
-	br.appendLine(lineBuf, lineno, mapSize)
+	br.appendLine(lineBuf, lineno, br.currentMapSize())
 	os.Stdout.Write(lineBuf.Bytes())
 	lineBufPool.Put(lineBuf)
 }

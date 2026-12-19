@@ -41,14 +41,7 @@ func (br *browseObj) manPage() {
 	cmd := fmt.Sprintf("MANWIDTH=%d %s browse | %s -t browse.1",
 		br.dispWidth-1, shellEscapeSingle(manPath), shellEscapeSingle(brPath))
 
-	// Display command preview
-	moveCursor(br.dispHeight, 1, true)
-	fmt.Printf("---\n%s%s%s\n", LINEWRAPON, shellPrompt(), cmd)
-
-	// Run command in a PTY
-	resetScrRegion()
-	br.runInPty(cmd)
-	br.resizeWindow()
+	br.previewAndRun(cmd)
 }
 
 // vim: set ts=4 sw=4 noet:

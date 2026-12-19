@@ -56,6 +56,17 @@ func lookPathAbs(name string) (string, error) {
 	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
 }
 
+// previewAndRun shows cmd as if typed at a shell prompt, runs it in a
+// PTY, then restores the display.
+func (br *browseObj) previewAndRun(cmd string) {
+	moveCursor(br.dispHeight, 1, true)
+	fmt.Printf("---\n%s%s%s\n", LINEWRAPON, shellPrompt(), cmd)
+
+	resetScrRegion()
+	br.runInPty(cmd)
+	br.resizeWindow()
+}
+
 // runInPty executes a command in a pseudo-terminal and restores state.
 func (br *browseObj) runInPty(cmdbuf string) {
 	var err error
