@@ -173,11 +173,11 @@ browse [-fFiInvw?] [-p pattern] [-t title] [filename...]
 | `P` | Clear search pattern                                              |
 | `&` | Run `grep -P` on current file for search pattern in a new session |
 
-When ignore-case search is enabled, `&` adds the `-i` flag to `grep`.
-When line numbering is enabled, `&` adds the `-n` flag to `grep`.
-When fixed-string search is enabled, `&` runs `grep -F` instead of `grep -P`.
-When inverted matching is enabled, `&` adds the `-v` flag to `grep` to show
-lines that do not match. It does not change `/`, `?`, `n`, or `N`.
+- When ignore-case search is enabled, `&` adds the `-i` flag to `grep`.
+- When line numbering is enabled, `&` adds the `-n` flag to `grep`.
+- When fixed-string search is enabled, `&` runs `grep -F` instead of `grep -P`.
+- When inverted matching is enabled, `&` adds the `-v` flag to `grep` to show
+  lines that do not match. It does not change `/`, `?`, `n`, or `N`.
 
 Press `Ctrl-C` to cancel a search that is taking too long on a large file.
 
@@ -287,7 +287,7 @@ in log rotation, the view starts over with the new contents, as it does
 without `-w`. Other changes, such as edits to lines already shown, appear only
 when the file is opened again.
 
-**browse** displays the title with a yellow background when in wrap mode.
+**browse** displays the title with a gold background when in wrap mode.
 
 ### Re-Reading Files
 

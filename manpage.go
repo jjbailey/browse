@@ -20,7 +20,7 @@ import (
 func (br *browseObj) manPage() {
 	manPath, err := exec.LookPath("man")
 	if err != nil || manPath == "" {
-		br.printMessage("Cannot find 'man' in $PATH", MSG_ORANGE)
+		br.printMessage("Cannot find 'man' in $PATH", MSG_GOLD)
 		return
 	}
 
@@ -28,13 +28,13 @@ func (br *browseObj) manPage() {
 	cmdOut, err := exec.Command(manPath, "-w", "browse").CombinedOutput()
 	if err != nil && !bytes.Contains(cmdOut, []byte{'/'}) {
 		msg := string(bytes.TrimSpace(cmdOut))
-		br.printMessage(msg, MSG_ORANGE)
+		br.printMessage(msg, MSG_GOLD)
 		return
 	}
 
 	brPath, err := os.Executable()
 	if err != nil || brPath == "" {
-		br.printMessage("Cannot determine browse executable", MSG_ORANGE)
+		br.printMessage("Cannot determine browse executable", MSG_GOLD)
 		return
 	}
 

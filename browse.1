@@ -412,13 +412,16 @@ Run \f[V]grep -P\f[R] on current file for search pattern in a new
 session
 T}
 .TE
-.PP
+.IP \[bu] 2
 When ignore-case search is enabled, \f[V]&\f[R] adds the \f[V]-i\f[R]
 flag to \f[V]grep\f[R].
+.IP \[bu] 2
 When line numbering is enabled, \f[V]&\f[R] adds the \f[V]-n\f[R] flag
 to \f[V]grep\f[R].
+.IP \[bu] 2
 When fixed-string search is enabled, \f[V]&\f[R] runs \f[V]grep -F\f[R]
 instead of \f[V]grep -P\f[R].
+.IP \[bu] 2
 When inverted matching is enabled, \f[V]&\f[R] adds the \f[V]-v\f[R]
 flag to \f[V]grep\f[R] to show lines that do not match.
 It does not change \f[V]/\f[R], \f[V]?\f[R], \f[V]n\f[R], or
@@ -637,8 +640,8 @@ starts over with the new contents, as it does without \f[V]-w\f[R].
 Other changes, such as edits to lines already shown, appear only when
 the file is opened again.
 .PP
-\f[B]browse\f[R] displays the title with a yellow background when in
-wrap mode.
+\f[B]browse\f[R] displays the title with a gold background when in wrap
+mode.
 .SS Re-Reading Files
 .PP
 Press \f[V]R\f[R] to re-read the current file from disk.

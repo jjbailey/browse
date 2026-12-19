@@ -245,7 +245,7 @@ func readFile(br *browseObj, ch chan bool) {
 			}
 
 			if !rescueWasSet {
-				br.postMessage(fmt.Sprintf("File removed: recover from %s", fdLink), MSG_ORANGE)
+				br.postMessage(fmt.Sprintf("File removed: recover from %s", fdLink), MSG_GOLD)
 				br.mutex.Lock()
 				br.fileName = fdLink
 				br.mutex.Unlock()
@@ -274,7 +274,7 @@ func readFile(br *browseObj, ch chan bool) {
 			if rescueActive && absFile != "" {
 				if _, _, absErr := getFileInodeSize(absFile); absErr == nil {
 					rereadDetected = true
-					br.postMessage("File removed: press R to re-read", MSG_ORANGE)
+					br.postMessage("File removed: press R to re-read", MSG_GOLD)
 				}
 			}
 		}

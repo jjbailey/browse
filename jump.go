@@ -20,9 +20,9 @@ func jumpLine(br *browseObj) {
 	if !cancelled && len(lbuf) > 0 {
 		n, err := strconv.Atoi(strings.TrimSpace(lbuf))
 		if err != nil {
-			br.printMessage("Invalid line number", MSG_ORANGE)
+			br.printMessage("Invalid line number", MSG_GOLD)
 		} else if n < 0 {
-			br.printMessage("Line number must be positive", MSG_ORANGE)
+			br.printMessage("Line number must be positive", MSG_GOLD)
 		} else {
 			br.printPage(n)
 		}
@@ -65,15 +65,15 @@ func jumpPosition(br *browseObj) {
 	if !cancelled && len(lbuf) > 0 {
 		n, err := strconv.Atoi(strings.TrimSpace(lbuf))
 		if err != nil {
-			br.printMessage("Invalid position", MSG_ORANGE)
+			br.printMessage("Invalid position", MSG_GOLD)
 		} else if n < 0 {
-			br.printMessage("Position must be positive", MSG_ORANGE)
+			br.printMessage("Position must be positive", MSG_GOLD)
 		} else {
 			// look in the map for the line number containing character n
 			br.mutex.Lock()
 			if br.fp == nil || br.mapSiz == 0 {
 				br.mutex.Unlock()
-				br.printMessage("File not loaded", MSG_ORANGE)
+				br.printMessage("File not loaded", MSG_GOLD)
 				return
 			}
 

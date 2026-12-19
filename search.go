@@ -43,14 +43,14 @@ var errSearchCancelled = errors.New("search cancelled")
 // next: true = continue search, false = new search
 func (br *browseObj) searchFile(pattern string, forward, next bool) bool {
 	if pattern == "" {
-		br.printMessage("No search pattern", MSG_ORANGE)
+		br.printMessage("No search pattern", MSG_GOLD)
 		return false
 	}
 
 	// Reset search state after a new or missing regexp compiles successfully.
 	if pattern != br.pattern || br.re == nil {
 		if err := br.reCompile(pattern); err != nil {
-			br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_ORANGE)
+			br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_GOLD)
 			return false
 		}
 
@@ -59,13 +59,13 @@ func (br *browseObj) searchFile(pattern string, forward, next bool) bool {
 
 	matchLine, wrapped, err := br.findSearchMatch(forward, next)
 	if err != nil {
-		br.printMessage("Search cancelled", MSG_ORANGE)
+		br.printMessage("Search cancelled", MSG_GOLD)
 		moveCursor(2, 1, false)
 		return false
 	}
 
 	if matchLine < 0 {
-		br.printMessage("Pattern not found", MSG_ORANGE)
+		br.printMessage("Pattern not found", MSG_GOLD)
 		moveCursor(2, 1, false)
 		return false
 	}
@@ -684,7 +684,7 @@ func (br *browseObj) doSearch(oldDir, newDir bool) bool {
 	}
 
 	if pattern == "" {
-		br.printMessage("No search pattern", MSG_ORANGE)
+		br.printMessage("No search pattern", MSG_GOLD)
 		return oldDir
 	}
 
