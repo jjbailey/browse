@@ -288,7 +288,7 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File,
 
 		restart := false
 		if pathInfo, err := os.Stat(path); err == nil && !os.SameFile(pathInfo, fpInfo) {
-			newFp, err := os.Open(path)
+			newFp, err := openRegularFile(path)
 			if err != nil {
 				continue
 			}

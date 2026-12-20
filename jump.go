@@ -29,16 +29,11 @@ func jumpLine(br *browseObj) {
 	}
 }
 
-// lineForOffset returns the line containing offset. seekMap includes the EOF
-// sentinel, so the last usable line is len(seekMap)-2.
+// lineForOffset returns the line containing offset. Line offsets start at
+// index 1, after the reserved entry at index 0.
 func lineForOffset(offset int64, seekMap []int64) int {
-	lastLine := len(seekMap) - 2
-	if lastLine < 1 {
-		return 1
-	}
-
 	// find the line containing the offset
-	lo, hi := 0, len(seekMap)
+	lo, hi := 1, len(seekMap)
 	for lo < hi {
 		mid := lo + (hi-lo)/2
 		if seekMap[mid] <= offset {
@@ -48,15 +43,7 @@ func lineForOffset(offset int64, seekMap []int64) int {
 		}
 	}
 
-	line := lo - 1
-	if line < 1 {
-		return 1
-	}
-	if line > lastLine {
-		return lastLine
-	}
-
-	return line
+	return max(1, lo-1)
 }
 
 // Jump to character position

@@ -55,14 +55,10 @@ func (br *browseObj) saneExit() {
 	fmt.Print(LINEWRAPON + SGR0)
 	moveCursor(br.dispHeight, 1, true)
 
-	if br.fromStdin {
-		os.Remove(br.currentFileName())
+	br.mutex.Lock()
+	for name := range br.browseTemps {
+		os.Remove(name)
 	}
-
-	if !br.fromStdin && br.saveRC {
-		br.saveRcFile()
-	}
-
 	os.Exit(0)
 }
 
@@ -78,8 +74,9 @@ func (br *browseObj) catchSignals() {
 	signal.Reset(syscall.SIGCHLD)
 	signal.Ignore(syscall.SIGALRM, syscall.SIGURG)
 
+	sc := sigChan
 	go func() {
-		for sig := range sigChan {
+		for sig := range sc {
 			switch sig {
 
 			case syscall.SIGWINCH:

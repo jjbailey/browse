@@ -22,8 +22,8 @@ import (
 
 var sessionWarningOnce sync.Once
 
-func (br *browseObj) saveRcFile() {
-	if !br.writeRcFile() {
+func (br *browseObj) saveRcFile(fileName string) {
+	if !br.writeRcFile(fileName) {
 		sessionWarningOnce.Do(func() {
 			fmt.Fprintln(os.Stderr, "browse: could not save session file")
 		})
@@ -36,23 +36,12 @@ func (br *browseObj) saveRcFile() {
 // If another file is current, a nested list exited all levels (Ctrl+X) and
 // that file's session has already been saved, so this one is not.
 func (br *browseObj) saveStreamRcFile(tmpName, realPath string) {
-	br.mutex.Lock()
-	saved := br.fileName
-	if saved != tmpName {
-		br.mutex.Unlock()
-		return
+	if br.currentFileName() == tmpName {
+		br.saveRcFile(realPath)
 	}
-	br.fileName = realPath
-	br.mutex.Unlock()
-
-	br.saveRcFile()
-
-	br.mutex.Lock()
-	br.fileName = saved
-	br.mutex.Unlock()
 }
 
-func (br *browseObj) writeRcFile() bool {
+func (br *browseObj) writeRcFile(fileName string) bool {
 	var data strings.Builder
 
 	home, err := os.UserHomeDir()
@@ -62,7 +51,7 @@ func (br *browseObj) writeRcFile() bool {
 	rcFileName := filepath.Join(home, RCDIRNAME, RCFILENAME)
 
 	// fileName
-	data.WriteString(br.fileName)
+	data.WriteString(fileName)
 	data.WriteByte('\n')
 
 	// firstRow

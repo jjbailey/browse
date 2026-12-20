@@ -113,7 +113,7 @@ func readFile(br *browseObj, ch chan bool) {
 	entered = true
 
 	reopenReader := func(target string, manual bool) error {
-		newFp, err := os.Open(target)
+		newFp, err := openRegularFile(target)
 		if err != nil {
 			return err
 		}

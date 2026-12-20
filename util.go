@@ -215,7 +215,7 @@ func isBinaryFileFp(file *os.File) bool {
 
 // isBinaryFile reports whether a file appears to be binary.
 func isBinaryFile(filename string) bool {
-	file, err := os.Open(filename)
+	file, err := openRegularFile(filename)
 	if err != nil {
 		return false
 	}

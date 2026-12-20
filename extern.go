@@ -238,6 +238,7 @@ type browseObj struct {
 
 	// Synchronization
 	mutex         sync.Mutex
+	browseTemps   map[string]struct{}
 	rereadPending bool
 	readerAlive   bool
 	stdinDone     <-chan struct{}
