@@ -171,11 +171,16 @@ func resetScrRegion() {
 	os.Stdout.WriteString(CURSAVE + RESETREGION + CURRESTORE)
 }
 
-// errorExit prints an error and exits after restoring the terminal.
-func errorExit(err error) {
+// errorExit prints an error and exits after restoring the terminal and
+// removing temp files, which deferred cleanup would miss on os.Exit.
+func (br *browseObj) errorExit(err error) {
 	if err != nil {
 		fmt.Println(err)
 		ttyRestore()
+		br.mutex.Lock()
+		for name := range br.browseTemps {
+			os.Remove(name)
+		}
 		os.Exit(1)
 	}
 }

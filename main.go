@@ -60,13 +60,13 @@ func main() {
 
 	preInitialization()
 
-	fromStdin = !term.IsTerminal(int(os.Stdin.Fd()))
-	if !fromStdin {
-		if argc == 0 {
-			if !br.readRcFile() {
-				usageMessage(os.Args[0])
-				os.Exit(1)
-			}
+	// Named files take precedence over standard input, as in less: a
+	// non-terminal stdin (e.g. /dev/null under xargs) must not hide them.
+	fromStdin = argc == 0 && !term.IsTerminal(int(os.Stdin.Fd()))
+	if !fromStdin && argc == 0 {
+		if !br.readRcFile() {
+			usageMessage(os.Args[0])
+			os.Exit(1)
 		}
 	}
 

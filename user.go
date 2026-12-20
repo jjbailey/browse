@@ -47,7 +47,7 @@ func (br *browseObj) userAnyKey(promptStr string) {
 	for {
 		if n, err := br.tty.Read(b); err != nil {
 			if err != io.EOF {
-				errorExit(err)
+				br.errorExit(err)
 			}
 		} else if n > 0 {
 			break
@@ -133,7 +133,7 @@ func (br *browseObj) userInput(promptStr string) (string, bool) {
 		}
 
 		if err != nil && err != io.EOF {
-			errorExit(err)
+			br.errorExit(err)
 			return "", false
 		}
 
@@ -183,8 +183,10 @@ func (br *browseObj) userInput(promptStr string) (string, bool) {
 			fmt.Print(promptStr, linebuf)
 
 		default:
-			linebuf += string(inputChar)
-			fmt.Print(string(inputChar))
+			// keep the raw byte: string(inputChar) would re-encode each
+			// byte of a multibyte character as a separate rune
+			linebuf += string(b[:1])
+			os.Stdout.Write(b[:1])
 		}
 
 		if cancelled {

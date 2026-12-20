@@ -55,14 +55,14 @@ func processPipeInput(br *browseObj) bool {
 
 	fpStdin, err := br.createBrowseTemp()
 	if err != nil {
-		errorExit(fmt.Errorf("error creating temporary file: %v", err))
+		br.errorExit(fmt.Errorf("error creating temporary file: %v", err))
 		return false
 	}
 	defer br.removeBrowseTemp(fpStdin.Name())
 	if !br.modeWrap {
 		if _, err := fpStdin.Write(first[:n]); err != nil {
 			fpStdin.Close()
-			errorExit(fmt.Errorf("error writing temporary file: %v", err))
+			br.errorExit(fmt.Errorf("error writing temporary file: %v", err))
 			return false
 		}
 	}

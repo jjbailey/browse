@@ -50,6 +50,12 @@ func (br *browseObj) writeRcFile(fileName string) bool {
 	}
 	rcFileName := filepath.Join(home, RCDIRNAME, RCFILENAME)
 
+	// The file holds one value per line. A file name with a line break
+	// cannot be stored; keep the previous session rather than corrupt it.
+	if strings.ContainsAny(fileName, "\r\n") {
+		return true
+	}
+
 	// fileName
 	data.WriteString(fileName)
 	data.WriteByte('\n')
@@ -59,7 +65,7 @@ func (br *browseObj) writeRcFile(fileName string) bool {
 	data.WriteByte('\n')
 
 	// pattern
-	data.WriteString(br.pattern)
+	data.WriteString(rcOneLine(br.pattern))
 	data.WriteByte('\n')
 
 	// marks
@@ -70,7 +76,7 @@ func (br *browseObj) writeRcFile(fileName string) bool {
 	data.WriteByte('\n')
 
 	// title
-	data.WriteString(br.title)
+	data.WriteString(rcOneLine(br.title))
 	data.WriteByte('\n')
 
 	// ignoreCase
@@ -93,6 +99,13 @@ func (br *browseObj) writeRcFile(fileName string) bool {
 	err = os.WriteFile(rcFileName, []byte(data.String()), 0600)
 
 	return err == nil
+}
+
+// rcOneLine replaces line breaks so a value (from -t or -p) cannot spill
+// onto the following lines of the session file. A pattern loses nothing:
+// lines never contain a newline, so such a pattern could not match.
+func rcOneLine(s string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
 }
 
 func (br *browseObj) readRcFile() bool {
