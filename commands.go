@@ -691,9 +691,7 @@ func dirCommand(br *browseObj) bool {
 
 	// on %, substitute the current file's parent
 	if strings.Contains(dirInput, "%") {
-		br.mutex.Lock()
-		curFile := br.fileName
-		br.mutex.Unlock()
+		curFile := br.currentFileName()
 		newDir = subPathChars(newDir, "%", filepath.Dir(curFile))
 	}
 
@@ -881,9 +879,7 @@ func fieldsQuoted(s string) []string {
 // waitForStreamEnd waits for the reader to map a snapshot of the stream.
 // A live producer need not become quiet before the user can interact.
 func waitForStreamEnd(br *browseObj) {
-	br.mutex.Lock()
-	name := br.fileName
-	br.mutex.Unlock()
+	name := br.currentFileName()
 	info, err := os.Stat(name)
 	if err != nil {
 		return
@@ -974,9 +970,7 @@ func shiftLongest(br *browseObj) int {
 
 	longest := 0
 
-	br.mutex.Lock()
-	mapSize := br.mapSiz
-	br.mutex.Unlock()
+	mapSize := br.currentMapSize()
 	lastRow := min(br.firstRow+br.dispRows, mapSize)
 
 	for i := br.firstRow; i < lastRow; i++ {
@@ -1013,9 +1007,7 @@ func handlePanic(br *browseObj) {
 
 // Print file position
 func filePosition(br *browseObj) {
-	br.mutex.Lock()
-	mapSize := br.mapSiz
-	br.mutex.Unlock()
+	mapSize := br.currentMapSize()
 
 	var t float32
 	lineCount := 0

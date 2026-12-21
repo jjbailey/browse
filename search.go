@@ -90,14 +90,6 @@ func (br *browseObj) lineOnCurrentPage(lineNum int) bool {
 	return lineNum >= br.firstRow && lineNum < br.firstRow+br.dispRows
 }
 
-// searchMapSize returns a stable snapshot of the currently mapped line count.
-func (br *browseObj) searchMapSize() int {
-	br.mutex.Lock()
-	defer br.mutex.Unlock()
-
-	return br.mapSiz
-}
-
 // displayWrapMessage informs the user when the search wraps.
 func (br *browseObj) displayWrapMessage(forward bool) {
 	if forward {
@@ -110,7 +102,7 @@ func (br *browseObj) displayWrapMessage(forward bool) {
 // findSearchMatch returns the next matching line without changing display
 // state. The error is errSearchCancelled if the user interrupted the scan.
 func (br *browseObj) findSearchMatch(forward, next bool) (int, bool, error) {
-	mapSize := br.searchMapSize()
+	mapSize := br.currentMapSize()
 	if mapSize <= 0 {
 		return -1, false, nil
 	}

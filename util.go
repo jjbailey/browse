@@ -477,14 +477,7 @@ func lastNChars(s string, dispWidth int) string {
 
 	usable := max(dispWidth-padding, dispWidth>>1, 0)
 
-	// Walk back from the end; only the tail is needed.
-	start := len(s)
-	for n := 0; n < usable && start > 0; n++ {
-		_, w := utf8.DecodeLastRuneInString(s[:start])
-		start -= w
-	}
-
-	return s[start:]
+	return tailCols(s, usable)
 }
 
 // shellEscapeSingle safely single-quotes a string for the shell.
