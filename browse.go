@@ -74,10 +74,11 @@ func processPipeInput(br *browseObj) bool {
 	}
 
 	// Goroutine owns fpStdin and closes it when stdin is exhausted
+	width := br.wrapWidth()
 	go func() {
 		if br.modeWrap {
 			br.wrapInto(io.MultiReader(bytes.NewReader(first[:n]), os.Stdin),
-				fpStdin, "standard input", wake)
+				fpStdin, width, "standard input", wake)
 		} else {
 			br.readStdin(os.Stdin, fpStdin)
 		}
@@ -171,10 +172,11 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	done := make(chan struct{})
 
 	dispName := lastNChars(absPath, br.dispWidth)
+	width := br.wrapWidth()
 
 	go func() {
 		if pr != nil {
-			br.wrapInto(pr, tmp, dispName, wake)
+			br.wrapInto(pr, tmp, width, dispName, wake)
 			pr.Close()
 		}
 		if err := cmd.Wait(); err != nil && ctx.Err() == nil {
@@ -231,9 +233,10 @@ func browseWrapped(br *browseObj, fp *os.File, path, title string) string {
 	stop := make(chan struct{})
 
 	finished := make(chan struct{})
+	width := br.wrapWidth()
 
 	go func() {
-		br.wrapFile(fp, path, tmp, done, wake, stop, dispName)
+		br.wrapFile(fp, path, tmp, width, done, wake, stop, dispName)
 		close(finished)
 	}()
 

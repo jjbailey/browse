@@ -134,6 +134,9 @@ func (br *browseObj) postMessage(msg, color string) {
 // drainDisplayEvents applies display work posted by other goroutines.
 // Call only from the main goroutine.
 func (br *browseObj) drainDisplayEvents() {
+	// a fatal signal ends the session before anything else is drawn
+	br.exitIfSignalled()
+
 	br.mutex.Lock()
 	msg, color := br.pendingMsg, br.pendingMsgColor
 	transient := br.pendingMsgTransient

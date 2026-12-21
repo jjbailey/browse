@@ -462,16 +462,15 @@ func (br *browseObj) lineMatches(input []byte) [][]int {
 // display, to buf. Writing into the caller's buffer avoids building an
 // intermediate string per rendered line.
 func (br *browseObj) appendMatch(buf *bytes.Buffer, lineno int, input []byte) {
-	sol := max(br.shiftWidth, 0)
-
-	// Slice safely
-	var content []byte
-
-	if sol < len(input) {
-		content = input[sol:]
-	}
+	// shiftWidth counts display columns; sol is the byte offset where the
+	// shifted view starts, never inside a rune or an SGR sequence.
+	sol := colOffset(input, max(br.shiftWidth, 0))
+	content := input[sol:]
 
 	br.appendLineNumber(buf, lineno)
+
+	// Restore the colors set by the part of the line shifted off-screen.
+	appendSGRState(buf, input[:sol])
 
 	if br.re == nil {
 		// No pattern: appendHighlight with no matches still wraps URLs.
@@ -503,10 +502,15 @@ func (br *browseObj) rightLimit(input []byte, sol int) int {
 	}
 
 	// Two columns are reserved, matching the right-edge marker threshold.
-	limit := sol
-	for cols := 0; cols < displayWidth-2 && limit < len(input); cols++ {
-		_, width := utf8.DecodeRune(input[limit:])
-		limit += width
+	// A cell that would cross that edge is not visible.
+	limit, cols := sol, 0
+	for limit < len(input) {
+		next, w := nextCell(input, limit)
+		if cols+w > displayWidth-2 {
+			break
+		}
+		cols += w
+		limit = next
 	}
 
 	return limit

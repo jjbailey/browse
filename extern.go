@@ -253,11 +253,16 @@ type browseObj struct {
 	refreshPending      bool
 	scrollCancelPending bool
 	resizePending       bool
+	exitSignal          os.Signal // fatal signal to exit on
 
 	// Lowest line index whose provisional (unterminated) entry the reader
 	// replaced since the last drain; 0 means none. The main goroutine may
 	// already have drawn the partial text, so it must redraw that row.
 	partialRedrawFrom int
+
+	// exitOnce serializes every exit path (saneExit, errorExit, a fatal
+	// signal), so terminal restore and cleanup never run twice at once.
+	exitOnce sync.Once
 }
 
 // browseResumeState preserves the visible position when a nested list returns.

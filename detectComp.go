@@ -100,7 +100,8 @@ func decompressCommand(format, filename string) (prog string, args []string, err
 		return "", nil, fmt.Errorf("no decompressor known for format %q", format)
 	}
 
-	args = append(cmd[1:], filename)
+	// copy, so appending can never write into the shared map entry
+	args = append(append([]string(nil), cmd[1:]...), filename)
 	return cmd[0], args, nil
 }
 

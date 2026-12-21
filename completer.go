@@ -422,21 +422,14 @@ func matchFileCandidates(files []os.DirEntry, dir, prefix string,
 			seenNames[name] = struct{}{}
 		}
 
-		// Determine display name (quote if contains spaces)
+		// Determine display name, quoted so that fieldsQuoted, which parses
+		// the accepted line, yields the name unchanged
 		var displayName string
 
 		if useFullPath {
-			displayName = fullPath
+			displayName = quoteFieldsPath(fullPath)
 		} else {
-			displayName = name
-		}
-
-		if strings.Contains(displayName, " ") {
-			if strings.Contains(displayName, "'") {
-				displayName = "\"" + strings.ReplaceAll(displayName, "\"", "\\\"") + "\""
-			} else {
-				displayName = "'" + displayName + "'"
-			}
+			displayName = quoteFieldsPath(name)
 		}
 
 		var desc string

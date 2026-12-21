@@ -512,17 +512,16 @@ func getFileInodeSize(filename string) (int64, uint64, error) {
 	return stat.Size, stat.Ino, nil
 }
 
-// readStdin copies stdin into a temp file and returns true if empty.
-func (br *browseObj) readStdin(fin, fout *os.File) bool {
+// readStdin copies the rest of stdin into a temp file. The caller has
+// already read its first byte, so it knows the stream is not empty.
+func (br *browseObj) readStdin(fin, fout *os.File) {
 	const copyBufSize = 64 * 1024
 
 	buf := make([]byte, copyBufSize)
-	bytesWritten, err := io.CopyBuffer(fout, fin, buf)
-	if err != nil {
+	if _, err := io.CopyBuffer(fout, fin, buf); err != nil {
 		// Surface a truncated stream rather than presenting it as complete.
 		br.postMessage("Error reading standard input: "+err.Error(), MSG_RED)
 	}
-	return bytesWritten == 0
 }
 
 // readFromMap reads a line by index using the seek and size maps. Like

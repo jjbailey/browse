@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/mattn/go-runewidth"
 )
 
 var tabSpaces = [TABWIDTH]byte{' ', ' ', ' ', ' '}
@@ -69,8 +71,7 @@ func sanitizeTerminalText(data []byte, allowSGR bool) []byte {
 			}
 		}
 		r, size := utf8.DecodeRune(data[i:])
-		unsafe := r < 0x20 || r >= 0x7f && r <= 0x9f || r == utf8.RuneError && size == 1 && data[i] >= 0x80 && data[i] <= 0x9f
-		if unsafe {
+		if unsafeRune(r, size, data[i]) {
 			if out == nil {
 				out = bytes.Clone(data)
 			}
@@ -86,7 +87,157 @@ func sanitizeTerminalText(data []byte, allowSGR bool) []byte {
 	return data
 }
 
+// unsafeRune reports whether sanitizeTerminalText replaces the rune r, of
+// size bytes starting with byte b, with one '?' per byte.
+func unsafeRune(r rune, size int, b byte) bool {
+	return r < 0x20 || r >= 0x7f && r <= 0x9f ||
+		r == utf8.RuneError && size == 1 && b >= 0x80 && b <= 0x9f
+}
+
+// nextCell returns the end of the display cell starting at data[i] and the
+// terminal columns it occupies once drawn: an SGR sequence takes none, a
+// wide rune two, a combining mark none, and a control character or invalid
+// byte one per byte, as sanitizeTerminalText draws it. Tabs are not
+// special here; callers that see unexpanded tabs handle them first.
+func nextCell(data []byte, i int) (int, int) {
+	b := data[i]
+	if b < utf8.RuneSelf {
+		if b == '\033' {
+			if end := sgrEnd(data, i); end != i {
+				return end, 0
+			}
+		}
+		return i + 1, 1
+	}
+
+	r, size := utf8.DecodeRune(data[i:])
+	switch {
+	case unsafeRune(r, size, b):
+		return i + size, size
+	case r == utf8.RuneError && size == 1:
+		return i + 1, 1 // drawn as U+FFFD
+	default:
+		return i + size, runewidth.RuneWidth(r)
+	}
+}
+
+// textCols returns the display columns s occupies, as nextCell measures
+// them.
+func textCols(s string) int {
+	data := []byte(s)
+	cols := 0
+	for i := 0; i < len(data); {
+		var w int
+		i, w = nextCell(data, i)
+		cols += w
+	}
+	return cols
+}
+
+// tailCols returns the longest tail of s that is at most cols columns wide.
+// It never starts with a rune split from its character: a wide rune that
+// would cross the limit, and any combining marks after the cut, are left out.
+func tailCols(s string, cols int) string {
+	total := textCols(s)
+	if total <= cols {
+		return s
+	}
+	data := []byte(s)
+	i := colOffset(data, total-max(cols, 0))
+	for i < len(data) {
+		next, w := nextCell(data, i)
+		if w != 0 {
+			break
+		}
+		i = next
+	}
+	return s[i:]
+}
+
+// colOffset returns the byte offset in data of the first cell at or past
+// display column col. A wide rune straddling col is skipped whole, so the
+// result never splits a rune or an SGR sequence.
+func colOffset(data []byte, col int) int {
+	i, cols := 0, 0
+	for i < len(data) && cols < col {
+		var w int
+		i, w = nextCell(data, i)
+		cols += w
+	}
+	return i
+}
+
+// appendSGRState appends to buf the SGR sequences in data that still apply
+// at its end: those after its last full reset. Drawing them before a line
+// shifted past data keeps the colors the hidden part set.
+func appendSGRState(buf *bytes.Buffer, data []byte) {
+	if bytes.IndexByte(data, '\033') < 0 {
+		return
+	}
+
+	start := 0
+	for i := 0; i < len(data); i++ {
+		if end := sgrEnd(data, i); end != i {
+			if isSGRReset(data[i:end]) {
+				start = end
+			}
+			i = end - 1
+		}
+	}
+
+	for i := start; i < len(data); i++ {
+		if end := sgrEnd(data, i); end != i {
+			buf.Write(data[i:end])
+			i = end - 1
+		}
+	}
+}
+
+// isSGRReset reports whether seq, an SGR sequence, resets all attributes.
+func isSGRReset(seq []byte) bool {
+	return string(seq) == "\033[m" || string(seq) == "\033[0m"
+}
+
+// sgrCarryMax bounds the SGR state carrySGR keeps, so a long line that
+// never resets cannot make every continuation line restate a huge prefix.
+const sgrCarryMax = 256
+
+// carrySGR returns state, the SGR sequences in effect, updated by those in
+// data: a full reset clears it, and any other sequence is appended. When the
+// state outgrows sgrCarryMax its oldest sequences are dropped, since later
+// ones usually override them.
+func carrySGR(state, data []byte) []byte {
+	if bytes.IndexByte(data, '\033') < 0 {
+		return state
+	}
+	for i := 0; i < len(data); i++ {
+		end := sgrEnd(data, i)
+		if end == i {
+			continue
+		}
+		seq := data[i:end]
+		i = end - 1
+		if isSGRReset(seq) {
+			state = state[:0]
+			continue
+		}
+		state = append(state, seq...)
+		for len(state) > sgrCarryMax {
+			// drop the oldest whole sequence
+			next := sgrEnd(state, 0)
+			if next == 0 {
+				state = state[:0]
+				break
+			}
+			state = state[:copy(state, state[next:])]
+		}
+	}
+	return state
+}
+
 // expandTabs replaces tabs, carriage returns, and form feeds with spaces.
+// Tab stops are display columns, as nextCell measures them, so text with SGR
+// sequences or multibyte runes before a tab still aligns.
 // dst is a caller-owned scratch slice that is grown and reused across calls;
 // the returned slice aliases either data (no expansion needed) or dst, and is
 // valid only until the caller's next expandTabs call with the same dst.
@@ -109,19 +260,27 @@ func expandTabs(data, dst []byte) ([]byte, []byte) {
 		dst = make([]byte, 0, need)
 	}
 	out := dst[:0]
+	col := 0
 
-	for _, b := range data {
-		switch b {
+	for i := 0; i < len(data); {
+		switch b := data[i]; b {
 
 		case '\r', '\f':
 			out = append(out, ' ')
+			col++
+			i++
 
 		case '\t':
-			spaces := TABWIDTH - (len(out) % TABWIDTH)
+			spaces := TABWIDTH - col%TABWIDTH
 			out = append(out, tabSpaces[:spaces]...)
+			col += spaces
+			i++
 
 		default:
-			out = append(out, b)
+			next, w := nextCell(data, i)
+			out = append(out, data[i:next]...)
+			col += w
+			i = next
 		}
 	}
 
@@ -175,13 +334,12 @@ func resetScrRegion() {
 // removing temp files, which deferred cleanup would miss on os.Exit.
 func (br *browseObj) errorExit(err error) {
 	if err != nil {
-		fmt.Println(err)
-		ttyRestore()
-		br.mutex.Lock()
-		for name := range br.browseTemps {
-			os.Remove(name)
-		}
-		os.Exit(1)
+		br.exitOnce.Do(func() {
+			fmt.Println(err)
+			ttyRestore()
+			br.removeTemps()
+			os.Exit(1)
+		})
 	}
 }
 
@@ -364,7 +522,7 @@ func fdLinkPath(fd int) string {
 
 // abbreviateFileName abbreviates the file name if it's too long for display.
 func abbreviateFileName(dispName string, availableWidth int) string {
-	if utf8.RuneCountInString(dispName) <= availableWidth {
+	if textCols(dispName) <= availableWidth {
 		return dispName
 	}
 
@@ -376,13 +534,14 @@ func abbreviateFileName(dispName string, availableWidth int) string {
 	abbrevName := "..." + "/" + filepath.Base(parentDir) + "/" + baseName
 
 	// If still too long, just use parent/base format without ellipsis
-	if utf8.RuneCountInString(abbrevName) > availableWidth {
+	if textCols(abbrevName) > availableWidth {
 		abbrevName = filepath.Base(parentDir) + "/" + baseName
 	}
 
 	// still too long: keep the tail, which holds the file name
-	if r := []rune(abbrevName); availableWidth > 1 && len(r) > availableWidth {
-		abbrevName = "…" + string(r[len(r)-availableWidth+1:])
+	const ellipsis = "…"
+	if room := availableWidth - textCols(ellipsis); room > 0 && textCols(abbrevName) > availableWidth {
+		abbrevName = ellipsis + tailCols(abbrevName, room)
 	}
 
 	return abbrevName

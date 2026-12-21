@@ -80,7 +80,7 @@ func (br *browseObj) runInPty(cmdbuf string) {
 	cmd := exec.Command(bashPath, "-c", cmdbuf)
 
 	// child signals
-	br.ptySignals(RUNSIGS, nil)
+	br.ptySignals(RUNSIGS, nil, nil)
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
@@ -103,7 +103,7 @@ func (br *browseObj) runInPty(cmdbuf string) {
 	}
 
 	// parent signals - pass ptmx to signal handler
-	br.ptySignals(WAITSIGS, ptmx)
+	br.ptySignals(WAITSIGS, ptmx, cmd.Process)
 
 	inputStop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -177,6 +177,9 @@ func (br *browseObj) runInPty(cmdbuf string) {
 	br.dispHeight, br.dispWidth, _ = pty.Getsize(ptmx)
 	br.dispRows = br.dispHeight - 1
 
+	// a fatal signal during the command: exit now, not after a key press
+	br.exitIfSignalled()
+
 	// Discard input queued while the command was shutting down, then wait for
 	// a key read that belongs only to the continuation prompt.
 	_ = unix.IoctlSetInt(int(br.tty.Fd()), unix.TCFLSH, unix.TCIFLUSH)
@@ -189,9 +192,11 @@ func (br *browseObj) runInPty(cmdbuf string) {
 	}}
 	buf := make([]byte, 1)
 	for {
+		// poll with a timeout, so a fatal signal is acted on promptly
+		br.exitIfSignalled()
 		waitFds[0].Revents = 0
-		_, err := unix.Poll(waitFds, -1)
-		if errors.Is(err, syscall.EINTR) {
+		ready, err := unix.Poll(waitFds, 100)
+		if errors.Is(err, syscall.EINTR) || err == nil && ready == 0 {
 			continue
 		}
 		if err != nil || waitFds[0].Revents&unix.POLLIN == 0 {
@@ -215,7 +220,8 @@ func (br *browseObj) runInPty(cmdbuf string) {
 }
 
 // ptySignals configures signal handling for PTY runs.
-func (br *browseObj) ptySignals(sigSet int, ptmx *os.File) {
+// For WAITSIGS, child is the command running on ptmx.
+func (br *browseObj) ptySignals(sigSet int, ptmx *os.File, child *os.Process) {
 	if sigChan != nil {
 		signal.Stop(sigChan)
 		close(sigChan)
@@ -250,8 +256,16 @@ func (br *browseObj) ptySignals(sigSet int, ptmx *os.File) {
 				}
 
 			case syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTERM:
-				br.printMessage(fmt.Sprintf("%v \n", sig), MSG_RED)
-				br.saneExit()
+				// The command's terminal is going away: hang it up, as
+				// closing ptmx on exit would, so its output stops. The
+				// main goroutine exits once the command has finished,
+				// and nothing else writes the terminal meanwhile.
+				if child != nil {
+					// pty.Start makes the command a session and
+					// process group leader; signal its whole group.
+					syscall.Kill(-child.Pid, syscall.SIGHUP)
+				}
+				br.requestExit(sig)
 			}
 		}
 	}()

@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 )
 
 // ─── Command Groups ─────────────────────────────────────────────────
@@ -124,6 +123,11 @@ const (
 	SCROLL_CONT = 2
 )
 
+// keySequences are the escape sequences parseCommandInput recognizes as
+// keys. A package variable, since the input loop parses every keystroke.
+var keySequences = []string{VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_CTRL_LEFT, VK_CTRL_RIGHT,
+	VK_HOME, VK_HOME_1, VK_END, VK_END_1, VK_PRIOR, VK_NEXT}
+
 // parseCommandInput extracts one complete key. A zero consumed count means
 // an escape sequence needs more bytes; unknown sequences are discarded.
 func parseCommandInput(input []byte) (key []byte, consumed int) {
@@ -133,9 +137,7 @@ func parseCommandInput(input []byte) (key []byte, consumed int) {
 	if input[0] != '\x1b' {
 		return input[:1], 1
 	}
-	sequences := []string{VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_CTRL_LEFT, VK_CTRL_RIGHT,
-		VK_HOME, VK_HOME_1, VK_END, VK_END_1, VK_PRIOR, VK_NEXT}
-	for _, seq := range sequences {
+	for _, seq := range keySequences {
 		if strings.HasPrefix(string(input), seq) {
 			return input[:len(seq)], len(seq)
 		}
@@ -898,7 +900,8 @@ func waitForInput(br *browseObj) {
 		modTimeThreshold = 4 * time.Second
 	)
 
-	targetSize := br.firstRow + br.dispHeight
+	// a page shows dispRows rows from firstRow; mapSiz counts the SOF line
+	targetSize := br.firstRow + br.dispRows
 
 	br.mutex.Lock()
 	lastMapSize := br.mapSiz
@@ -940,6 +943,7 @@ func waitForInput(br *browseObj) {
 			break
 		}
 
+		br.exitIfSignalled()
 		time.Sleep(waitInterval)
 	}
 
@@ -947,11 +951,8 @@ func waitForInput(br *browseObj) {
 	curMapSiz := br.mapSiz
 	br.mutex.Unlock()
 
-	if curMapSiz < targetSize {
-		// did not get a full read -- reset
-		// +2 for header, EOF
-		br.firstRow = max(0, curMapSiz-br.dispHeight+2)
-	}
+	// did not get a full page: show the last one, with EOF at the bottom
+	br.firstRow = adjustLineNumber(br.firstRow, br.dispRows, curMapSiz)
 }
 
 // shiftLongest returns the horizontal shift needed to view the longest line.
@@ -972,7 +973,7 @@ func shiftLongest(br *browseObj) int {
 		if line == nil {
 			continue
 		}
-		lineLength := utf8.RuneCount(line)
+		lineLength := advanceCols(0, line)
 
 		if lineLength > longest {
 			longest = lineLength

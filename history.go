@@ -143,6 +143,14 @@ func updateHistory(newEntry, historyFile string) {
 		return
 	}
 
+	// History files hold one entry per line. An entry with a line break
+	// would be split into several on the next load, and one ending in a
+	// carriage return would lose it; leave such an entry out, as
+	// writeRcFile does a file name.
+	if strings.ContainsAny(newEntry, "\r\n") {
+		return
+	}
+
 	switch historyFile {
 
 	case commHistory:
@@ -153,7 +161,7 @@ func updateHistory(newEntry, historyFile string) {
 		// (if any) are part of the pattern, not shell quoting
 
 	default:
-		newEntry = quotePathHistoryEntry(newEntry)
+		newEntry = quoteFieldsPath(newEntry)
 	}
 
 	history := loadHistory(historyFile)
@@ -167,8 +175,9 @@ func updateHistory(newEntry, historyFile string) {
 	saveHistory(history, historyFile)
 }
 
-// quotePathHistoryEntry stores a path so fieldsQuoted can replay it exactly.
-func quotePathHistoryEntry(path string) string {
+// quoteFieldsPath quotes a path so fieldsQuoted can replay it exactly. It is
+// used for history entries and for filename completion.
+func quoteFieldsPath(path string) string {
 	if strings.ContainsAny(path, "'\"") {
 		// Double quotes preserve apostrophes. Escape double quotes and
 		// backslashes so fieldsQuoted can replay the path exactly.
@@ -185,7 +194,7 @@ func quotePathHistoryEntry(path string) string {
 func normalizePathHistoryEntry(entry string) string {
 	fields := fieldsQuoted(entry)
 	if len(fields) == 1 {
-		quoted := quotePathHistoryEntry(fields[0])
+		quoted := quoteFieldsPath(fields[0])
 		wrapped := len(entry) >= 2 &&
 			((entry[0] == '\'' && entry[len(entry)-1] == '\'') ||
 				(entry[0] == '"' && entry[len(entry)-1] == '"'))
@@ -193,7 +202,7 @@ func normalizePathHistoryEntry(entry string) string {
 			return quoted
 		}
 	}
-	return quotePathHistoryEntry(entry)
+	return quoteFieldsPath(entry)
 }
 
 // vim: set ts=4 sw=4 noet:

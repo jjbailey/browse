@@ -43,17 +43,16 @@ func (br *browseObj) pageHeader() {
 	availableWidth := br.dispWidth - 4
 
 	// Prepare title with ellipsis if needed
-	// Widths are counted in runes, not bytes, so a non-ASCII title is
-	// neither cut mid-character nor given a short header line.
-	titleRunes := []rune(string(safeTerminalText([]byte(br.title))))
-	if len(titleRunes) > availableWidth {
-		// Calculate start index for the title substring
-		// Leave room for ellipsis (3 chars) and some title text
-		startIndex := min(max(len(titleRunes)-(availableWidth-7), 0), len(titleRunes))
-		titleRunes = append([]rune("..."), titleRunes[startIndex:]...)
+	// Widths are display columns, so a title with wide or combining
+	// characters is neither cut mid-character nor drawn with a header line
+	// of the wrong length.
+	dispTitle := string(safeTerminalText([]byte(br.title)))
+	titleWidth := textCols(dispTitle)
+	if titleWidth > availableWidth {
+		// Keep the tail, leaving room for the ellipsis and some slack
+		dispTitle = "..." + tailCols(dispTitle, availableWidth-7)
+		titleWidth = textCols(dispTitle)
 	}
-	dispTitle := string(titleRunes)
-	titleWidth := len(titleRunes)
 
 	// Calculate padding for centering
 	padding := (availableWidth - titleWidth) >> 1

@@ -45,6 +45,8 @@ func (br *browseObj) userAnyKey(promptStr string) {
 	b := make([]byte, 1)
 
 	for {
+		br.exitIfSignalled()
+
 		if n, err := br.tty.Read(b); err != nil {
 			if err != io.EOF {
 				br.errorExit(err)
@@ -121,6 +123,8 @@ func (br *browseObj) userInput(promptStr string) (string, bool) {
 		if cancelled {
 			break
 		}
+
+		br.exitIfSignalled()
 
 		n, err := br.tty.Read(b)
 

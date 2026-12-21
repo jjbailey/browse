@@ -13,7 +13,6 @@ import (
 	"bufio"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -113,7 +112,7 @@ func (br *browseObj) readRcFile() bool {
 	if err != nil {
 		return false
 	}
-	rcFileName := path.Join(home, RCDIRNAME, RCFILENAME)
+	rcFileName := filepath.Join(home, RCDIRNAME, RCFILENAME)
 
 	fp, err := os.Open(rcFileName)
 	if err != nil {
