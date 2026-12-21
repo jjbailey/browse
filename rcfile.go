@@ -21,6 +21,17 @@ import (
 
 var sessionWarningOnce sync.Once
 
+// sessionFileName keeps the original path when the display uses a rescue fd.
+// The descriptor disappears when this session ends and cannot be restored.
+func (br *browseObj) sessionFileName() string {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+	if br.rescueFd > 0 && br.absFileName != "" {
+		return br.absFileName
+	}
+	return br.fileName
+}
+
 func (br *browseObj) saveRcFile(fileName string) {
 	if !br.writeRcFile(fileName) {
 		sessionWarningOnce.Do(func() {

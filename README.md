@@ -281,11 +281,11 @@ files opened later with `B`. With `-n`, the original line numbers are part of
 the wrapped text, so `#` is not needed.
 
 Wrapped files are followed like any other file, so `-f -w` and `-F -w` work on
-growing logs. New lines are wrapped as they are written; a line still being
-written appears once it is complete. If the file is truncated or replaced, as
-in log rotation, the view starts over with the new contents, as it does
-without `-w`. Other changes, such as edits to lines already shown, appear only
-when the file is opened again.
+growing logs. New lines appended after opening are wrapped once complete. An
+incomplete line already present when the file is opened is shown and updated
+as it grows. If the file is truncated or replaced, as in log rotation, the
+view starts over with the new contents, as it does without `-w`. Other changes,
+such as edits to lines already shown, appear only when the file is opened again.
 
 **browse** displays the title with a gold background when in wrap mode.
 
@@ -334,7 +334,8 @@ contents can be written back to disk:
 
 Recovery must occur while the file is still open. **browse** closes the rescued
 descriptor when you move to another file or leave the session, and the contents
-are no longer recoverable after that.
+are no longer recoverable after that. A saved session records the original
+path, which can be restored if a file is later created there.
 
 If a new file later appears at the original path, **browse** reports
 `File removed: press R to re-read`, leaving the timing of the switch to the
@@ -372,9 +373,8 @@ The original compressed filename is recorded in the file history and session
 file, so it can be reopened later from the `B` prompt or during a subsequent
 launch.
 
-**Limitation:** `Ctrl+R` (rewind list) does not work while browsing a
-compressed file. The content is decompressed once into a temporary stream;
-rewinding is not supported in that session.
+`Ctrl+R` rewinds the current file list, including when the current file is
+compressed. `R` decompresses the current file again.
 
 ### Changing Directory
 
@@ -468,7 +468,8 @@ A window resize (`SIGWINCH`) redraws the current page.
 - Xterm-specific behavior.
 - Displayed lines are clipped to screen width, with horizontal scrolling
   available for wider lines.
-- Long lines are internally capped at about 4K.
+- Unwrapped lines are capped at 4 KiB. Wrapping reads at most 1 MiB of
+  each original line; each resulting displayed line is also capped at 4 KiB.
 - Tabs are converted to spaces.
 - Non-printable characters may display poorly.
 - Terminal title handling may vary by environment.

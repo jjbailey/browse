@@ -564,6 +564,17 @@ func commands(br *browseObj) {
 			}
 
 		case CMD_REREAD:
+			// Named wrapped and compressed files are streams backed by a
+			// producer. Restart that producer to reread the original file.
+			if br.fromStdin {
+				if br.absFileName == "" {
+					br.printMessage("Cannot re-read standard input", MSG_GOLD)
+					break
+				}
+				br.saveRC = false
+				br.listAction = LIST_ACTION_REREAD
+				return
+			}
 			var relaunchReader bool
 			br.mutex.Lock()
 			if !br.fromStdin {

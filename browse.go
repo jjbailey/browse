@@ -38,8 +38,21 @@ func processPipeInput(br *browseObj) bool {
 			path, _ := os.Readlink("/proc/self/fd/0")
 			br.currentList = []string{path}
 			br.listAtStart = true
-			browseWrapped(br, os.Stdin, path, "          ")
-			return true
+			br.absFileName = path
+			fp := os.Stdin
+			for {
+				browseWrapped(br, fp, path, "          ")
+				if br.listAction != LIST_ACTION_REREAD {
+					return true
+				}
+				br.listAction = LIST_ACTION_NONE
+				var err error
+				fp, err = openRegularFile(path)
+				if err != nil {
+					br.userAnyKey(fmt.Sprintf("%s Cannot re-open: %v ... [press any key] %s", MSG_RED, err, VIDOFF))
+					return true
+				}
+			}
 		}
 	}
 
@@ -308,6 +321,9 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 				br.listAction = LIST_ACTION_NONE
 				resetState(br)
 
+			case LIST_ACTION_REREAD:
+				br.listAction = LIST_ACTION_NONE
+
 			case LIST_ACTION_RESUME:
 				br.listAction = LIST_ACTION_NONE
 				restoreResumeState(br)
@@ -381,6 +397,12 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			br.listAction = LIST_ACTION_NONE
 			resetState(br)
 			i = -1
+			continue
+		}
+
+		if br.listAction == LIST_ACTION_REREAD {
+			br.listAction = LIST_ACTION_NONE
+			i--
 			continue
 		}
 
@@ -493,7 +515,7 @@ func processFileBrowsing(br *browseObj) {
 
 	// Save session state if requested
 	if !br.fromStdin && br.saveRC {
-		br.saveRcFile(br.currentFileName())
+		br.saveRcFile(br.sessionFileName())
 	}
 }
 

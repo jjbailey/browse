@@ -633,8 +633,9 @@ text, so \f[V]#\f[R] is not needed.
 .PP
 Wrapped files are followed like any other file, so \f[V]-f -w\f[R] and
 \f[V]-F -w\f[R] work on growing logs.
-New lines are wrapped as they are written; a line still being written
-appears once it is complete.
+New lines appended after opening are wrapped once complete.
+An incomplete line already present when the file is opened is shown and
+updated as it grows.
 If the file is truncated or replaced, as in log rotation, the view
 starts over with the new contents, as it does without \f[V]-w\f[R].
 Other changes, such as edits to lines already shown, appear only when
@@ -697,6 +698,8 @@ Recovery must occur while the file is still open.
 \f[B]browse\f[R] closes the rescued descriptor when you move to another
 file or leave the session, and the contents are no longer recoverable
 after that.
+A saved session records the original path, which can be restored if a
+file is later created there.
 .PP
 If a new file later appears at the original path, \f[B]browse\f[R]
 reports \f[V]File removed: press R to re-read\f[R], leaving the timing
@@ -776,10 +779,9 @@ The original compressed filename is recorded in the file history and
 session file, so it can be reopened later from the \f[V]B\f[R] prompt or
 during a subsequent launch.
 .PP
-\f[B]Limitation:\f[R] \f[V]Ctrl+R\f[R] (rewind list) does not work while
-browsing a compressed file.
-The content is decompressed once into a temporary stream; rewinding is
-not supported in that session.
+\f[V]Ctrl+R\f[R] rewinds the current file list, including when the
+current file is compressed.
+\f[V]R\f[R] decompresses the current file again.
 .SS Changing Directory
 .PP
 Press \f[V]C\f[R] to change the current working directory.
@@ -923,7 +925,9 @@ Xterm-specific behavior.
 Displayed lines are clipped to screen width, with horizontal scrolling
 available for wider lines.
 .IP \[bu] 2
-Long lines are internally capped at about 4K.
+Unwrapped lines are capped at 4 KiB.
+Wrapping reads at most 1 MiB of each original line; each resulting
+displayed line is also capped at 4 KiB.
 .IP \[bu] 2
 Tabs are converted to spaces.
 .IP \[bu] 2
