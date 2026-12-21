@@ -448,6 +448,21 @@ History files:
 - `~/.browse/browse_search` - search pattern history.
 - `~/.browse/browse_shell` - shell command history.
 
+## Signals
+
+**browse** exits on `SIGHUP`, `SIGQUIT`, or `SIGTERM`. Before the terminal is
+restored, the signal name (for example `hangup`) is shown on the status line
+and the page scrolls up one line, so the title line and the message stay on
+screen above the shell prompt. Temporary files are removed; the session is not
+saved.
+
+If a `!` shell command is running when the signal arrives, the command is hung
+up first and **browse** exits once it finishes. If **browse** cannot exit
+promptly (for example, while waiting at a prompt), it exits on its own after
+about two seconds.
+
+A window resize (`SIGWINCH`) redraws the current page.
+
 ## Limitations
 
 - Xterm-specific behavior.

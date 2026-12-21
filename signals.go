@@ -115,10 +115,15 @@ func (br *browseObj) exitIfSignalled() {
 	}
 }
 
-// exitOnSignal reports sig on the status line and exits.
+// exitOnSignal reports sig on the status line and exits. The newline is
+// written while the scroll region is still set, so only the page scrolls:
+// the message moves up a line, clear of restoreAndExit's final clear of
+// the last line, and the title line is kept. It is written apart from the
+// message, whose control characters drawStatus would replace.
 func (br *browseObj) exitOnSignal(sig os.Signal) {
 	br.exitOnce.Do(func() {
-		br.printMessage(fmt.Sprintf("%v ", sig), MSG_RED)
+		br.drawStatus(fmt.Sprint(sig), MSG_RED)
+		fmt.Print("\n")
 		br.restoreAndExit()
 	})
 }

@@ -900,6 +900,22 @@ History files:
 \f[V]\[ti]/.browse/browse_search\f[R] - search pattern history.
 .IP \[bu] 2
 \f[V]\[ti]/.browse/browse_shell\f[R] - shell command history.
+.SS Signals
+.PP
+\f[B]browse\f[R] exits on \f[V]SIGHUP\f[R], \f[V]SIGQUIT\f[R], or
+\f[V]SIGTERM\f[R].
+Before the terminal is restored, the signal name (for example
+\f[V]hangup\f[R]) is shown on the status line and the page scrolls up
+one line, so the title line and the message stay on screen above the
+shell prompt.
+Temporary files are removed; the session is not saved.
+.PP
+If a \f[V]!\f[R] shell command is running when the signal arrives, the
+command is hung up first and \f[B]browse\f[R] exits once it finishes.
+If \f[B]browse\f[R] cannot exit promptly (for example, while waiting at
+a prompt), it exits on its own after about two seconds.
+.PP
+A window resize (\f[V]SIGWINCH\f[R]) redraws the current page.
 .SS Limitations
 .IP \[bu] 2
 Xterm-specific behavior.
