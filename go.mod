@@ -6,7 +6,7 @@ go 1.27.5
 require (
 	github.com/creack/pty v1.1.24
 	github.com/jjbailey/go-prompt v0.2.13
-	github.com/mattn/go-runewidth v0.0.33
+	github.com/mattn/go-runewidth v0.0.34
 	github.com/pborman/getopt/v2 v2.2.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
