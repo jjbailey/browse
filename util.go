@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/mattn/go-runewidth"
 )
 
 var tabSpaces = [TABWIDTH]byte{' ', ' ', ' ', ' '}
@@ -33,7 +35,209 @@ func oscOpen(url string) string {
 	return "\033]8;;" + url + "\033\\"
 }
 
+// safeTerminalText replaces terminal control characters without changing byte
+// offsets, which keeps search highlights aligned with the original text.
+func safeTerminalText(data []byte) []byte {
+	return sanitizeTerminalText(data, false)
+}
+
+// sgrEnd returns the end of an ANSI SGR sequence starting at i, or i if
+// there is no complete sequence. SGR changes display attributes only.
+func sgrEnd(data []byte, i int) int {
+	if i+1 >= len(data) || data[i] != '\033' || data[i+1] != '[' {
+		return i
+	}
+	for j := i + 2; j < len(data); j++ {
+		switch c := data[j]; {
+		case c == 'm':
+			return j + 1
+		case c >= '0' && c <= '9' || c == ';' || c == ':':
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// sanitizeTerminalText preserves SGR sequences in file content when requested,
+// while replacing other controls without changing search match offsets.
+func sanitizeTerminalText(data []byte, allowSGR bool) []byte {
+	var out []byte
+	for i := 0; i < len(data); {
+		if allowSGR && data[i] == '\033' {
+			if end := sgrEnd(data, i); end != i {
+				i = end
+				continue
+			}
+		}
+		r, size := utf8.DecodeRune(data[i:])
+		if unsafeRune(r, size, data[i]) {
+			if out == nil {
+				out = bytes.Clone(data)
+			}
+			for j := i; j < i+size; j++ {
+				out[j] = '?'
+			}
+		}
+		i += size
+	}
+	if out != nil {
+		return out
+	}
+	return data
+}
+
+// unsafeRune reports whether sanitizeTerminalText replaces the rune r, of
+// size bytes starting with byte b, with one '?' per byte.
+func unsafeRune(r rune, size int, b byte) bool {
+	return r < 0x20 || r >= 0x7f && r <= 0x9f ||
+		r == utf8.RuneError && size == 1 && b >= 0x80 && b <= 0x9f
+}
+
+// nextCell returns the end of the display cell starting at data[i] and the
+// terminal columns it occupies once drawn: an SGR sequence takes none, a
+// wide rune two, a combining mark none, and a control character or invalid
+// byte one per byte, as sanitizeTerminalText draws it. Tabs are not
+// special here; callers that see unexpanded tabs handle them first.
+func nextCell(data []byte, i int) (int, int) {
+	b := data[i]
+	if b < utf8.RuneSelf {
+		if b == '\033' {
+			if end := sgrEnd(data, i); end != i {
+				return end, 0
+			}
+		}
+		return i + 1, 1
+	}
+
+	r, size := utf8.DecodeRune(data[i:])
+	switch {
+	case unsafeRune(r, size, b):
+		return i + size, size
+	case r == utf8.RuneError && size == 1:
+		return i + 1, 1 // drawn as U+FFFD
+	default:
+		return i + size, runewidth.RuneWidth(r)
+	}
+}
+
+// textCols returns the display columns s occupies, as nextCell measures
+// them.
+func textCols(s string) int {
+	data := []byte(s)
+	cols := 0
+	for i := 0; i < len(data); {
+		var w int
+		i, w = nextCell(data, i)
+		cols += w
+	}
+	return cols
+}
+
+// tailCols returns the longest tail of s that is at most cols columns wide.
+// It never starts with a rune split from its character: a wide rune that
+// would cross the limit, and any combining marks after the cut, are left out.
+func tailCols(s string, cols int) string {
+	total := textCols(s)
+	if total <= cols {
+		return s
+	}
+	data := []byte(s)
+	i := colOffset(data, total-max(cols, 0))
+	for i < len(data) {
+		next, w := nextCell(data, i)
+		if w != 0 {
+			break
+		}
+		i = next
+	}
+	return s[i:]
+}
+
+// colOffset returns the byte offset in data of the first cell at or past
+// display column col. A wide rune straddling col is skipped whole, so the
+// result never splits a rune or an SGR sequence.
+func colOffset(data []byte, col int) int {
+	i, cols := 0, 0
+	for i < len(data) && cols < col {
+		var w int
+		i, w = nextCell(data, i)
+		cols += w
+	}
+	return i
+}
+
+// appendSGRState appends to buf the SGR sequences in data that still apply
+// at its end: those after its last full reset. Drawing them before a line
+// shifted past data keeps the colors the hidden part set.
+func appendSGRState(buf *bytes.Buffer, data []byte) {
+	if bytes.IndexByte(data, '\033') < 0 {
+		return
+	}
+
+	start := 0
+	for i := 0; i < len(data); i++ {
+		if end := sgrEnd(data, i); end != i {
+			if isSGRReset(data[i:end]) {
+				start = end
+			}
+			i = end - 1
+		}
+	}
+
+	for i := start; i < len(data); i++ {
+		if end := sgrEnd(data, i); end != i {
+			buf.Write(data[i:end])
+			i = end - 1
+		}
+	}
+}
+
+// isSGRReset reports whether seq, an SGR sequence, resets all attributes.
+func isSGRReset(seq []byte) bool {
+	return string(seq) == "\033[m" || string(seq) == "\033[0m"
+}
+
+// sgrCarryMax bounds the SGR state carrySGR keeps, so a long line that
+// never resets cannot make every continuation line restate a huge prefix.
+const sgrCarryMax = 256
+
+// carrySGR returns state, the SGR sequences in effect, updated by those in
+// data: a full reset clears it, and any other sequence is appended. When the
+// state outgrows sgrCarryMax its oldest sequences are dropped, since later
+// ones usually override them.
+func carrySGR(state, data []byte) []byte {
+	if bytes.IndexByte(data, '\033') < 0 {
+		return state
+	}
+	for i := 0; i < len(data); i++ {
+		end := sgrEnd(data, i)
+		if end == i {
+			continue
+		}
+		seq := data[i:end]
+		i = end - 1
+		if isSGRReset(seq) {
+			state = state[:0]
+			continue
+		}
+		state = append(state, seq...)
+		for len(state) > sgrCarryMax {
+			// drop the oldest whole sequence
+			next := sgrEnd(state, 0)
+			if next == 0 {
+				state = state[:0]
+				break
+			}
+			state = state[:copy(state, state[next:])]
+		}
+	}
+	return state
+}
+
 // expandTabs replaces tabs, carriage returns, and form feeds with spaces.
+// Tab stops are display columns, as nextCell measures them, so text with SGR
+// sequences or multibyte runes before a tab still aligns.
 // dst is a caller-owned scratch slice that is grown and reused across calls;
 // the returned slice aliases either data (no expansion needed) or dst, and is
 // valid only until the caller's next expandTabs call with the same dst.
@@ -56,19 +260,27 @@ func expandTabs(data, dst []byte) ([]byte, []byte) {
 		dst = make([]byte, 0, need)
 	}
 	out := dst[:0]
+	col := 0
 
-	for _, b := range data {
-		switch b {
+	for i := 0; i < len(data); {
+		switch b := data[i]; b {
 
 		case '\r', '\f':
 			out = append(out, ' ')
+			col++
+			i++
 
 		case '\t':
-			spaces := TABWIDTH - (len(out) % TABWIDTH)
+			spaces := TABWIDTH - col%TABWIDTH
 			out = append(out, tabSpaces[:spaces]...)
+			col += spaces
+			i++
 
 		default:
-			out = append(out, b)
+			next, w := nextCell(data, i)
+			out = append(out, data[i:next]...)
+			col += w
+			i = next
 		}
 	}
 
@@ -118,12 +330,16 @@ func resetScrRegion() {
 	os.Stdout.WriteString(CURSAVE + RESETREGION + CURRESTORE)
 }
 
-// errorExit prints an error and exits after restoring the terminal.
-func errorExit(err error) {
+// errorExit prints an error and exits after restoring the terminal and
+// removing temp files, which deferred cleanup would miss on os.Exit.
+func (br *browseObj) errorExit(err error) {
 	if err != nil {
-		fmt.Println(err)
-		ttyRestore()
-		os.Exit(1)
+		br.exitOnce.Do(func() {
+			fmt.Println(err)
+			ttyRestore()
+			br.removeTemps()
+			os.Exit(1)
+		})
 	}
 }
 
@@ -162,7 +378,7 @@ func isBinaryFileFp(file *os.File) bool {
 
 // isBinaryFile reports whether a file appears to be binary.
 func isBinaryFile(filename string) bool {
-	file, err := os.Open(filename)
+	file, err := openRegularFile(filename)
 	if err != nil {
 		return false
 	}
@@ -202,6 +418,40 @@ func subCommandChars(input, char, repl string) string {
 	return sb.String()
 }
 
+// subPathChars is subCommandChars for file and directory names, which no
+// shell will unescape: an escaped char (\%) becomes the literal char, and
+// each \\ before the char becomes one backslash. Other backslashes are kept.
+func subPathChars(input, char, repl string) string {
+	target := rune(char[0])
+	var sb strings.Builder
+	slashRun := 0
+
+	for _, r := range input {
+		switch {
+
+		case r == '\\':
+			slashRun++
+
+		case r == target:
+			sb.WriteString(strings.Repeat(`\`, slashRun/2))
+			if slashRun%2 == 0 {
+				sb.WriteString(repl)
+			} else {
+				sb.WriteRune(r)
+			}
+			slashRun = 0
+
+		default:
+			sb.WriteString(strings.Repeat(`\`, slashRun))
+			slashRun = 0
+			sb.WriteRune(r)
+		}
+	}
+
+	sb.WriteString(strings.Repeat(`\`, slashRun))
+	return sb.String()
+}
+
 // resolveSymlink resolves symlinks and returns a clean path.
 func resolveSymlink(path string) (string, error) {
 	if path == "" {
@@ -227,14 +477,7 @@ func lastNChars(s string, dispWidth int) string {
 
 	usable := max(dispWidth-padding, dispWidth>>1, 0)
 
-	// Walk back from the end; only the tail is needed.
-	start := len(s)
-	for n := 0; n < usable && start > 0; n++ {
-		_, w := utf8.DecodeLastRuneInString(s[:start])
-		start -= w
-	}
-
-	return s[start:]
+	return tailCols(s, usable)
 }
 
 // shellEscapeSingle safely single-quotes a string for the shell.
@@ -272,7 +515,7 @@ func fdLinkPath(fd int) string {
 
 // abbreviateFileName abbreviates the file name if it's too long for display.
 func abbreviateFileName(dispName string, availableWidth int) string {
-	if utf8.RuneCountInString(dispName) <= availableWidth {
+	if textCols(dispName) <= availableWidth {
 		return dispName
 	}
 
@@ -284,13 +527,14 @@ func abbreviateFileName(dispName string, availableWidth int) string {
 	abbrevName := "..." + "/" + filepath.Base(parentDir) + "/" + baseName
 
 	// If still too long, just use parent/base format without ellipsis
-	if utf8.RuneCountInString(abbrevName) > availableWidth {
+	if textCols(abbrevName) > availableWidth {
 		abbrevName = filepath.Base(parentDir) + "/" + baseName
 	}
 
 	// still too long: keep the tail, which holds the file name
-	if r := []rune(abbrevName); availableWidth > 1 && len(r) > availableWidth {
-		abbrevName = "…" + string(r[len(r)-availableWidth+1:])
+	const ellipsis = "…"
+	if room := availableWidth - textCols(ellipsis); room > 0 && textCols(abbrevName) > availableWidth {
+		abbrevName = ellipsis + tailCols(abbrevName, room)
 	}
 
 	return abbrevName

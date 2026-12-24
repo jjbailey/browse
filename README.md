@@ -57,7 +57,7 @@ Conceptually, the program may be understood as combining the behavior of
 - Persistent file, directory, search, and shell histories.
 - Session saving and restoration.
 - Transparent browsing of compressed files.
-- Run `fmt -s` on the current file in a nested browse session.
+- Wrap long lines of the current file in a nested browse session.
 - Built-in help screen.
 
 ## Continuous Scrolling and Following
@@ -105,10 +105,17 @@ Start with an initial search pattern:
 browse -p ERROR app.log
 ```
 
+View files with long lines wrapped to the screen width, numbered by original
+line:
+
+```bash
+browse -w -n notes.txt
+```
+
 ## Command Line Options
 
 ```bash
-browse [-fFiInv?] [-p pattern] [-t title] [filename...]
+browse [-fFiInvw?] [-p pattern] [-t title] [filename...]
 ```
 
 | Option                 | Function                                      |
@@ -121,6 +128,7 @@ browse [-fFiInv?] [-p pattern] [-t title] [filename...]
 | `-p`, `--pattern`      | Initial search pattern                        |
 | `-t`, `--title`        | Page title, default filename, blank for stdin |
 | `-v`, `--version`      | Print browse version number                   |
+| `-w`, `--wrap`         | Wrap long lines to the screen width           |
 | `-?`, `--help`         | Print browse command line options             |
 
 ## Keyboard Shortcuts
@@ -165,11 +173,11 @@ browse [-fFiInv?] [-p pattern] [-t title] [filename...]
 | `P` | Clear search pattern                                              |
 | `&` | Run `grep -P` on current file for search pattern in a new session |
 
-When ignore-case search is enabled, `&` adds the `-i` flag to `grep`.
-When line numbering is enabled, `&` adds the `-n` flag to `grep`.
-When fixed-string search is enabled, `&` runs `grep -F` instead of `grep -P`.
-When inverted matching is enabled, `&` adds the `-v` flag to `grep` to show
-lines that do not match. It does not change `/`, `?`, `n`, or `N`.
+- When ignore-case search is enabled, `&` adds the `-i` flag to `grep`.
+- When line numbering is enabled, `&` adds the `-n` flag to `grep`.
+- When fixed-string search is enabled, `&` runs `grep -F` instead of `grep -P`.
+- When inverted matching is enabled, `&` adds the `-v` flag to `grep` to show
+  lines that do not match. It does not change `/`, `?`, `n`, or `N`.
 
 Press `Ctrl-C` to cancel a search that is taking too long on a large file.
 
@@ -180,8 +188,7 @@ Some commands use external programs:
 - `&` uses `grep -P` for regex searches, so the installed `grep` must support
   `-P` (commonly GNU grep built with PCRE support). Fixed-string mode uses
   `grep -F` instead.
-- `F` uses the `fmt` command.
-- `!`, `&`, and `F` run commands through `bash`, which must be available in
+- `!`, `&`, and `W` run commands through `bash`, which must be available in
   `PATH`.
 
 Compressed-file decompressor requirements are listed in
@@ -205,16 +212,16 @@ Compressed-file decompressor requirements are listed in
 
 ### Miscellaneous
 
-| Key                | Function                                      |
-| ------------------ | --------------------------------------------- |
-| `#`                | Toggle line numbers                           |
-| `%`, `=`, `Ctrl+G` | Show file position                            |
-| `!`                | Run a shell command                           |
-| `F`                | Run `fmt -s` on current file in a new session |
-| `c`                | Print current working directory               |
-| `C`                | Change working directory                      |
-| `h`                | Show the help screen                          |
-| `H`                | Show the man page                             |
+| Key                | Function                                         |
+| ------------------ | ------------------------------------------------ |
+| `#`                | Toggle line numbers                              |
+| `%`, `=`, `Ctrl+G` | Show file position                               |
+| `!`                | Run a shell command                              |
+| `W`                | Wrap long lines of current file in a new session |
+| `c`                | Print current working directory                  |
+| `C`                | Change working directory                         |
+| `h`                | Show the help screen                             |
+| `H`                | Show the man page                                |
 
 ## Working With Files
 
@@ -257,11 +264,36 @@ Press `A` to display the current file together with suspended parent files. The
 most immediately resumable parent is listed first; for example, while viewing
 `file3` after opening `file2` from `file1`, browse shows `[file3] file2 file1`.
 
+### Wrapping Long Lines
+
+Press `W` to view the current file with long lines wrapped to the screen
+width in a new session. The file itself is not changed. Lines are split at
+whitespace, and a word too long for the screen is left whole. Wrapped lines
+keep the indentation of the line they came from, and spacing within a line
+is left as it is. The current search pattern carries over to the new session.
+
+When line numbering is enabled, each line keeps its line number from the
+original file. Wrapped lines are not numbered and line up under the text.
+
+To start with wrapped lines, use `-w` on the command line. It applies to every
+file browsed in the session, including compressed files, standard input, and
+files opened later with `B`. With `-n`, the original line numbers are part of
+the wrapped text, so `#` is not needed.
+
+Wrapped files are followed like any other file, so `-f -w` and `-F -w` work on
+growing logs. New lines appended after opening are wrapped once complete. An
+incomplete line already present when the file is opened is shown and updated
+as it grows. If the file is truncated or replaced, as in log rotation, the
+view starts over with the new contents, as it does without `-w`. Other changes,
+such as edits to lines already shown, appear only when the file is opened again.
+
+**browse** displays the title with a gold background when in wrap mode.
+
 ### Re-Reading Files
 
-Press `R` to re-read the current file from disk. This is useful when a file is
-rewritten in place, replaced, truncated, or otherwise modified in a way not
-fully captured by automatic file tracking.
+Press `R` to re-read the current file from disk. This is useful when a file
+is rewritten in place, replaced, truncated, or otherwise modified in a way
+not fully captured by automatic file tracking.
 
 For example:
 
@@ -302,7 +334,8 @@ contents can be written back to disk:
 
 Recovery must occur while the file is still open. **browse** closes the rescued
 descriptor when you move to another file or leave the session, and the contents
-are no longer recoverable after that.
+are no longer recoverable after that. A saved session records the original
+path, which can be restored if a file is later created there.
 
 If a new file later appears at the original path, **browse** reports
 `File removed: press R to re-read`, leaving the timing of the switch to the
@@ -340,9 +373,8 @@ The original compressed filename is recorded in the file history and session
 file, so it can be reopened later from the `B` prompt or during a subsequent
 launch.
 
-**Limitation:** `Ctrl+R` (rewind list) does not work while browsing a
-compressed file. The content is decompressed once into a temporary stream;
-rewinding is not supported in that session.
+`Ctrl+R` rewinds the current file list, including when the current file is
+compressed. `R` decompresses the current file again.
 
 ### Changing Directory
 
@@ -416,12 +448,28 @@ History files:
 - `~/.browse/browse_search` - search pattern history.
 - `~/.browse/browse_shell` - shell command history.
 
+## Signals
+
+**browse** exits on `SIGHUP`, `SIGQUIT`, or `SIGTERM`. Before the terminal is
+restored, the signal name (for example `hangup`) is shown on the status line
+and the page scrolls up one line, so the title line and the message stay on
+screen above the shell prompt. Temporary files are removed; the session is not
+saved.
+
+If a `!` shell command is running when the signal arrives, the command is hung
+up first and **browse** exits once it finishes. If **browse** cannot exit
+promptly (for example, while waiting at a prompt), it exits on its own after
+about two seconds.
+
+A window resize (`SIGWINCH`) redraws the current page.
+
 ## Limitations
 
 - Xterm-specific behavior.
 - Displayed lines are clipped to screen width, with horizontal scrolling
   available for wider lines.
-- Long lines are internally capped at about 4K.
+- Unwrapped lines are capped at 4 KiB. Wrapping reads at most 1 MiB of
+  each original line; each resulting displayed line is also capped at 4 KiB.
 - Tabs are converted to spaces.
 - Non-printable characters may display poorly.
 - Terminal title handling may vary by environment.

@@ -77,13 +77,9 @@ func (br *browseObj) shownEOFState() bool {
 
 // printLine renders a single line by number, handling SOF/EOF markers.
 func (br *browseObj) printLine(lineno int) {
-	br.printLineWithMapSize(lineno, br.currentMapSize())
-}
-
-func (br *browseObj) printLineWithMapSize(lineno, mapSize int) {
 	lineBuf := lineBufPool.Get().(*bytes.Buffer)
 	lineBuf.Reset()
-	br.appendLine(lineBuf, lineno, mapSize)
+	br.appendLine(lineBuf, lineno, br.currentMapSize())
 	os.Stdout.Write(lineBuf.Bytes())
 	lineBufPool.Put(lineBuf)
 }
@@ -138,6 +134,9 @@ func (br *browseObj) postMessage(msg, color string) {
 // drainDisplayEvents applies display work posted by other goroutines.
 // Call only from the main goroutine.
 func (br *browseObj) drainDisplayEvents() {
+	// a fatal signal ends the session before anything else is drawn
+	br.exitIfSignalled()
+
 	br.mutex.Lock()
 	msg, color := br.pendingMsg, br.pendingMsgColor
 	transient := br.pendingMsgTransient
@@ -303,7 +302,7 @@ func (br *browseObj) drawStatus(msg, color string) {
 	sb.Grow(len(msg) + len(color) + len(VIDOFF) + 8)
 	sb.WriteString(color)
 	sb.WriteByte(' ')
-	sb.WriteString(msg)
+	sb.Write(safeTerminalText([]byte(msg)))
 	sb.WriteByte(' ')
 	sb.WriteString(VIDOFF)
 	os.Stdout.WriteString(sb.String())

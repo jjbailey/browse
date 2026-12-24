@@ -20,27 +20,22 @@ import (
 // detectComp identifies a file's compression format by magic bytes.
 // Returns ("", nil) when the file is not a recognised compressed format.
 func detectComp(filename string) (string, error) {
-	f, err := os.Open(filename)
+	f, err := openRegularFile(filename)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
+	return detectCompFile(f)
+}
 
-	fi, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !fi.Mode().IsRegular() {
-		return "", nil
-	}
-
-	buf := make([]byte, 8)
-	n, err := f.Read(buf)
+func detectCompFile(f *os.File) (string, error) {
+	var header [8]byte
+	n, err := f.ReadAt(header[:], 0)
 	if err != nil && err != io.EOF {
 		return "", err
 	}
 
-	buf = buf[:n]
+	buf := header[:n]
 
 	switch {
 
@@ -105,7 +100,8 @@ func decompressCommand(format, filename string) (prog string, args []string, err
 		return "", nil, fmt.Errorf("no decompressor known for format %q", format)
 	}
 
-	args = append(cmd[1:], filename)
+	// copy, so appending can never write into the shared map entry
+	args = append(append([]string(nil), cmd[1:]...), filename)
 	return cmd[0], args, nil
 }
 

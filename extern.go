@@ -19,7 +19,7 @@ import (
 
 // BR_VERSION is the current application version.
 const (
-	BR_VERSION = "1.4.5"
+	BR_VERSION = "1.5.0"
 )
 
 // ─── Constants ──────────────────────────────────────────────────────
@@ -79,33 +79,32 @@ const (
 	_VID_BOLD  = "\033[1m"
 	_VID_DIM   = "\033[2m"
 	_VID_OFF   = "\033[0m"
-	_VID_REV   = "\033[7m"
 
 	_VID_BLACK_FG = "\033[1;38;5;16m"
 	_VID_GREEN_FG = "\033[1;38;5;46m"
-	_VID_RED_FG   = "\033[1;38;5;196m"
 	_VID_WHITE_FG = "\033[1;38;5;15m"
 
-	_VID_BLACK_BG  = "\033[1;48;5;16m"
 	_VID_BLUE_BG   = "\033[1;48;5;21m"
+	_VID_GOLD_BG   = "\033[1;48;5;220m"
 	_VID_GREEN_BG  = "\033[1;48;5;46m"
-	_VID_ORANGE_BG = "\033[1;48;5;208m"
 	_VID_RED_BG    = "\033[1;48;5;124m"
-	_VID_WHITE_BG  = "\033[1;48;5;15m"
+	_VID_YELLOW_BG = "\033[1;48;5;230m"
 )
 
 // ─── Meaningful Attribute Groupings ─────────────────────────────────
 
 // Attribute groupings used for UI display and messages.
 const (
-	VIDOFF     = _VID_OFF
-	VIDBLINK   = _VID_BLINK
-	VIDBOLDREV = _VID_BOLD + _VID_REV
-	VIDHELP    = _VID_WHITE_FG + _VID_BLUE_BG
+	VIDOFF   = _VID_OFF
+	VIDBLINK = _VID_BLINK
+	VIDHELP  = _VID_WHITE_FG + _VID_BLUE_BG
 
-	MSG_GREEN  = _VID_BOLD + _VID_BLACK_FG + _VID_GREEN_BG
-	MSG_ORANGE = _VID_BOLD + _VID_BLACK_FG + _VID_ORANGE_BG
-	MSG_RED    = _VID_BOLD + _VID_WHITE_FG + _VID_RED_BG
+	MSG_GREEN = _VID_BOLD + _VID_BLACK_FG + _VID_GREEN_BG
+	MSG_GOLD  = _VID_BOLD + _VID_BLACK_FG + _VID_GOLD_BG
+	MSG_RED   = _VID_BOLD + _VID_WHITE_FG + _VID_RED_BG
+
+	TITLE_STD  = _VID_BOLD + _VID_BLACK_FG + _VID_YELLOW_BG
+	TITLE_WRAP = _VID_BOLD + _VID_BLACK_FG + _VID_GOLD_BG
 )
 
 // ─── Scrolling Modes ────────────────────────────────────────────────
@@ -125,6 +124,7 @@ const (
 const (
 	LIST_ACTION_NONE = iota
 	LIST_ACTION_REWIND
+	LIST_ACTION_REREAD
 	LIST_ACTION_RESUME
 	LIST_ACTION_EXIT_ALL
 )
@@ -232,11 +232,18 @@ type browseObj struct {
 	modeNumbers bool
 	modeScroll  int
 
+	// Wrap mode (-w): files are viewed with long lines wrapped to the
+	// screen width. With -n the line numbers are part of the wrapped text.
+	modeWrap    bool
+	wrapNumbers bool
+
 	// Synchronization
 	mutex         sync.Mutex
+	browseTemps   map[string]struct{}
 	rereadPending bool
 	readerAlive   bool
 	stdinDone     <-chan struct{}
+	stdinWake     <-chan struct{}
 
 	// Display work posted by non-display goroutines (file reader,
 	// decompressor waiter) and applied by the main goroutine each
@@ -247,11 +254,16 @@ type browseObj struct {
 	refreshPending      bool
 	scrollCancelPending bool
 	resizePending       bool
+	exitSignal          os.Signal // fatal signal to exit on
 
 	// Lowest line index whose provisional (unterminated) entry the reader
 	// replaced since the last drain; 0 means none. The main goroutine may
 	// already have drawn the partial text, so it must redraw that row.
 	partialRedrawFrom int
+
+	// exitOnce serializes every exit path (saneExit, errorExit, a fatal
+	// signal), so terminal restore and cleanup never run twice at once.
+	exitOnce sync.Once
 }
 
 // browseResumeState preserves the visible position when a nested list returns.

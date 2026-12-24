@@ -39,6 +39,7 @@ func main() {
 	numberFlag := getopt.BoolLong("numbers", 'n', "line numbers")
 	patternStr := getopt.StringLong("pattern", 'p', "", "search pattern")
 	titleStr := getopt.StringLong("title", 't', "", "page title")
+	wrapFlag := getopt.BoolLong("wrap", 'w', "wrap long lines")
 	versionFlag := getopt.BoolLong("version", 'v', "print version number")
 	helpFlag := getopt.BoolLong("help", '?', "this message")
 
@@ -59,13 +60,13 @@ func main() {
 
 	preInitialization()
 
-	fromStdin = !term.IsTerminal(int(os.Stdin.Fd()))
-	if !fromStdin {
-		if argc == 0 {
-			if !br.readRcFile() {
-				usageMessage(os.Args[0])
-				os.Exit(1)
-			}
+	// Named files take precedence over standard input, as in less: a
+	// non-terminal stdin (e.g. /dev/null under xargs) must not hide them.
+	fromStdin = argc == 0 && !term.IsTerminal(int(os.Stdin.Fd()))
+	if !fromStdin && argc == 0 {
+		if !br.readRcFile() {
+			usageMessage(os.Args[0])
+			os.Exit(1)
 		}
 	}
 
@@ -89,6 +90,14 @@ func main() {
 	}
 
 	br.modeNumbers = *numberFlag
+
+	// The wrapped text carries the original line numbers; browse's own
+	// number column would count each wrapped piece as a line.
+	if *wrapFlag {
+		br.modeWrap = true
+		br.wrapNumbers = br.modeNumbers
+		br.modeNumbers = false
+	}
 
 	if len(*patternStr) > 0 {
 		br.pattern = *patternStr
@@ -130,7 +139,7 @@ func brVersion() {
 
 // usageMessage prints CLI usage information.
 func usageMessage(arg0 string) {
-	fmt.Printf("Usage: %s [-fFiInv?] [-p pattern] [-t title] [filename...]\n",
+	fmt.Printf("Usage: %s [-fFiInvw?] [-p pattern] [-t title] [filename...]\n",
 		filepath.Base(arg0))
 	fmt.Print("  -f, --follow        follow file\n")
 	fmt.Print("  -F, --tail          fast follow\n")
@@ -139,6 +148,7 @@ func usageMessage(arg0 string) {
 	fmt.Print("  -n, --numbers       line numbers\n")
 	fmt.Print("  -p, --pattern       search pattern\n")
 	fmt.Print("  -t, --title         page title\n")
+	fmt.Print("  -w, --wrap          wrap long lines\n")
 	fmt.Print("  -v, --version       print version number\n")
 	fmt.Print("  -?, --help          this message\n")
 }

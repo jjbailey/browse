@@ -44,7 +44,7 @@ func (br *browseObj) printHelp() {
 		"  n N                                Repeat search forward/reverse           ",
 		"  i I V                              Ignore-case/Fixed-string/grep -v        ",
 		"  a A                                Print browse list/stack                 ",
-		"  F                                  Run 'fmt -s -w' on the current file     ",
+		"  W                                  Wrap long lines of the current file     ",
 		"  &                                  Run 'grep -P' (or -F) for pattern       ",
 		"  p P                                Print/Clear search pattern              ",
 		"  !                                  bash command                            ",
@@ -67,7 +67,7 @@ func (br *browseObj) printHelp() {
 
 	// Verify screen space
 	if br.dispHeight < (helpHeight+paddingTop+1) || br.dispWidth < (helpWidth+paddingSide) {
-		br.timedMessage("Screen is too small... checking man page", MSG_ORANGE)
+		br.timedMessage("Screen is too small... checking man page", MSG_GOLD)
 		br.manPage()
 		return
 	}

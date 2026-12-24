@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 )
 
 // ─── Command Groups ─────────────────────────────────────────────────
@@ -81,7 +80,8 @@ const (
 	CMD_ARGLIST   = 'a'
 	CMD_STACK     = 'A'
 	CMD_BASH      = '!'
-	CMD_FORMAT    = 'F'
+	CMD_WRAP      = 'W'
+	CMD_WRAP_1    = 'F'
 	CMD_GREP      = '&'
 	CMD_HELP      = 'h'
 	CMD_MANPAGE   = 'H'
@@ -123,6 +123,43 @@ const (
 	SCROLL_CONT = 2
 )
 
+// keySequences are the escape sequences parseCommandInput recognizes as
+// keys. A package variable, since the input loop parses every keystroke.
+var keySequences = []string{VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_CTRL_LEFT, VK_CTRL_RIGHT,
+	VK_HOME, VK_HOME_1, VK_END, VK_END_1, VK_PRIOR, VK_NEXT}
+
+// parseCommandInput extracts one complete key. A zero consumed count means
+// an escape sequence needs more bytes; unknown sequences are discarded.
+func parseCommandInput(input []byte) (key []byte, consumed int) {
+	if len(input) == 0 {
+		return nil, 0
+	}
+	if input[0] != '\x1b' {
+		return input[:1], 1
+	}
+	for _, seq := range keySequences {
+		if strings.HasPrefix(string(input), seq) {
+			return input[:len(seq)], len(seq)
+		}
+		if strings.HasPrefix(seq, string(input)) {
+			return nil, 0
+		}
+	}
+	if len(input) > 1 && input[1] == '[' {
+		for i := 2; i < len(input); i++ {
+			if input[i] >= 0x40 && input[i] <= 0x7e {
+				return nil, i + 1
+			}
+		}
+		if len(input) < 32 {
+			return nil, 0
+		}
+		return nil, len(input)
+	}
+	// An isolated escape must not consume the next ordinary command.
+	return nil, 1
+}
+
 // commands is the main input loop for browsing and command handling.
 func commands(br *browseObj) {
 	var searchCompileErr error
@@ -135,6 +172,11 @@ func commands(br *browseObj) {
 
 	// wait for a full page
 	waitForInput(br)
+
+	// following a stream: start at its end, not part way through
+	if br.inFollow() && br.fromStdin {
+		waitForStreamEnd(br)
+	}
 
 	ttyBrowser()
 	br.pageHeader()
@@ -150,42 +192,59 @@ func commands(br *browseObj) {
 		br.pageCurrent()
 	}
 
-	if br.fromStdin && br.mapSiz < br.dispRows {
+	if br.fromStdin && br.currentMapSize() < br.dispRows {
 		// wait again for a full page
 		waitForInput(br)
 	}
 
 	if searchCompileErr != nil {
-		br.printMessage(fmt.Sprintf("Regex compilation error: %v", searchCompileErr), MSG_ORANGE)
+		br.printMessage(fmt.Sprintf("Regex compilation error: %v", searchCompileErr), MSG_GOLD)
 	}
 
 	// handle panic
 	defer handlePanic(br)
 
-	b := make([]byte, 6) // max length of any key press
+	b := make([]byte, 6) // max length of a recognized key sequence
+	var keyInput []byte
+	var keyStarted time.Time
 
 	for {
-		// scan for input -- compare full escape sequences
-
-		for i := range b {
-			b[i] = 0
-		}
-		var n int
-		var err error
+		// Read one byte at a time so commands that open a prompt do not
+		// consume that prompt's input. Keep fragmented escape sequences.
+		var one [1]byte
+		var count int
 		if len(br.pendingInput) > 0 {
-			// replay keys typed while a search was running
-			n = copy(b, br.pendingInput)
-			br.pendingInput = br.pendingInput[n:]
+			one[0] = br.pendingInput[0]
+			br.pendingInput = br.pendingInput[1:]
+			count = 1
 		} else {
-			n, err = br.tty.Read(b)
+			count, _ = br.tty.Read(one[:])
 		}
+		if count > 0 {
+			if len(keyInput) == 0 {
+				keyStarted = time.Now()
+			}
+			keyInput = append(keyInput, one[0])
+		} else if len(keyInput) > 0 && time.Since(keyStarted) > 500*time.Millisecond {
+			keyInput = nil
+		}
+		key, used := parseCommandInput(keyInput)
+		n := copy(b, key)
+		keyInput = keyInput[used:]
 
 		// apply display work posted by the reader goroutine
 		br.drainDisplayEvents()
 
 		// continuous modes
 
-		if err != nil || n == 0 {
+		if n == 0 {
+			if count > 0 {
+				// partial key sequence (e.g. ESC [ of an arrow key):
+				// don't advance a continuous mode until the key is complete,
+				// or toggling a mode off with an arrow overshoots
+				continue
+			}
+
 			switch br.modeScroll {
 
 			case MODE_SCROLL_UP:
@@ -398,7 +457,7 @@ func commands(br *browseObj) {
 
 		case CMD_SEARCH_IGN_CASE:
 			if err := br.toggleSearchOption(&br.ignoreCase); err != nil {
-				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_ORANGE)
+				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_GOLD)
 			} else if br.ignoreCase {
 				br.printMessage("Search ignores case", MSG_GREEN)
 			} else {
@@ -407,7 +466,7 @@ func commands(br *browseObj) {
 
 		case CMD_SEARCH_FIXED:
 			if err := br.toggleSearchOption(&br.searchFixed); err != nil {
-				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_ORANGE)
+				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_GOLD)
 			} else if br.searchFixed {
 				br.printMessage("Fixed-string search", MSG_GREEN)
 			} else {
@@ -443,7 +502,7 @@ func commands(br *browseObj) {
 			if !cancelled && len(lbuf) > 0 {
 				m := getMark(lbuf)
 				if m == 0 {
-					br.printMessage("Invalid mark (use 1-9)", MSG_ORANGE)
+					br.printMessage("Invalid mark (use 1-9)", MSG_GOLD)
 				} else {
 					br.marks[m] = br.firstRow
 					br.printMessage(fmt.Sprintf("Mark %d at line %d", m, br.marks[m]), MSG_GREEN)
@@ -453,9 +512,8 @@ func commands(br *browseObj) {
 		case CMD_BASH:
 			br.bashCommand()
 
-		case CMD_FORMAT:
-			// fmt -s
-			br.runFormat()
+		case CMD_WRAP, CMD_WRAP_1:
+			br.runWrap()
 
 		case CMD_GREP:
 			// grep -P pattern
@@ -506,6 +564,17 @@ func commands(br *browseObj) {
 			}
 
 		case CMD_REREAD:
+			// Named wrapped and compressed files are streams backed by a
+			// producer. Restart that producer to reread the original file.
+			if br.fromStdin {
+				if br.absFileName == "" {
+					br.printMessage("Cannot re-read standard input", MSG_GOLD)
+					break
+				}
+				br.saveRC = false
+				br.listAction = LIST_ACTION_REREAD
+				return
+			}
 			var relaunchReader bool
 			br.mutex.Lock()
 			if !br.fromStdin {
@@ -524,7 +593,7 @@ func commands(br *browseObj) {
 			// Compressed files use a temporary stream but still belong to a
 			// rewindable file list. Only piped stdin has no source file.
 			if br.fromStdin && br.absFileName == "" {
-				br.printMessage("No browse list to rewind", MSG_ORANGE)
+				br.printMessage("No browse list to rewind", MSG_GOLD)
 				break
 			}
 			if br.listAtStart {
@@ -622,17 +691,15 @@ func dirCommand(br *browseObj) bool {
 
 	// on %, substitute the current file's parent
 	if strings.Contains(dirInput, "%") {
-		br.mutex.Lock()
-		curFile := br.fileName
-		br.mutex.Unlock()
-		newDir = subCommandChars(newDir, "%", filepath.Dir(curFile))
+		curFile := br.currentFileName()
+		newDir = subPathChars(newDir, "%", filepath.Dir(curFile))
 	}
 
 	// Handle "cd -"
 	if newDir == "-" || newDir == "~-" {
 		pdir := prevDirectory()
 		if pdir == "" {
-			br.timedMessage("No previous directory", MSG_ORANGE)
+			br.timedMessage("No previous directory", MSG_GOLD)
 			br.pageCurrent()
 			return false
 		}
@@ -643,7 +710,7 @@ func dirCommand(br *browseObj) bool {
 	// Save original working directory
 	savDir, err := os.Getwd()
 	if err != nil {
-		br.timedMessage("Cannot get current directory", MSG_ORANGE)
+		br.timedMessage("Cannot get current directory", MSG_GOLD)
 		br.pageCurrent()
 		return false
 	}
@@ -657,7 +724,7 @@ func dirCommand(br *browseObj) bool {
 
 	// Try to change directory
 	if err := os.Chdir(newDir); err != nil {
-		br.timedMessage(fmt.Sprintf("Cannot chdir to %s", newDir), MSG_ORANGE)
+		br.timedMessage(fmt.Sprintf("Cannot chdir to %s", newDir), MSG_GOLD)
 		br.pageCurrent()
 		return false
 	}
@@ -689,7 +756,7 @@ func fileCommand(br *browseObj) bool {
 	tokens := fieldsQuoted(newFile)
 	currentFile := br.currentFileName()
 	for i, tok := range tokens {
-		tokens[i] = subCommandChars(tok, "%", currentFile)
+		tokens[i] = subPathChars(tok, "%", currentFile)
 	}
 	if len(tokens) == 0 {
 		br.pageCurrent()
@@ -725,9 +792,9 @@ func fileCommand(br *browseObj) bool {
 			files, err := filepath.Glob(tok)
 			if err != nil || len(files) == 0 {
 				if err != nil {
-					br.timedMessage("Invalid glob pattern", MSG_ORANGE)
+					br.timedMessage("Invalid glob pattern", MSG_GOLD)
 				} else {
-					br.timedMessage(fmt.Sprintf("No files match pattern: %s", tok), MSG_ORANGE)
+					br.timedMessage(fmt.Sprintf("No files match pattern: %s", tok), MSG_GOLD)
 				}
 				continue
 			}
@@ -809,6 +876,27 @@ func fieldsQuoted(s string) []string {
 	return fields
 }
 
+// waitForStreamEnd waits for the reader to map a snapshot of the stream.
+// A live producer need not become quiet before the user can interact.
+func waitForStreamEnd(br *browseObj) {
+	name := br.currentFileName()
+	info, err := os.Stat(name)
+	if err != nil {
+		return
+	}
+	target := info.Size()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		br.mutex.Lock()
+		read := br.savFileSiz
+		br.mutex.Unlock()
+		if read >= target {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // waitForInput waits for enough file data to render a page.
 // strike a balance between waiting for a page and small files.
 func waitForInput(br *browseObj) {
@@ -819,7 +907,8 @@ func waitForInput(br *browseObj) {
 		modTimeThreshold = 4 * time.Second
 	)
 
-	targetSize := br.firstRow + br.dispHeight
+	// a page shows dispRows rows from firstRow; mapSiz counts the SOF line
+	targetSize := br.firstRow + br.dispRows
 
 	br.mutex.Lock()
 	lastMapSize := br.mapSiz
@@ -831,6 +920,8 @@ func waitForInput(br *browseObj) {
 		br.mutex.Lock()
 		curMapSiz := br.mapSiz
 		statName := br.fileName
+		streamDone := br.fromStdin && br.streamComplete()
+		readSiz := br.savFileSiz
 		br.mutex.Unlock()
 
 		if curMapSiz >= targetSize {
@@ -840,6 +931,11 @@ func waitForInput(br *browseObj) {
 		info, err := os.Stat(statName)
 		if err == nil && time.Since(info.ModTime()) > modTimeThreshold {
 			// don't wait for unchanged files
+			break
+		}
+
+		if err == nil && streamDone && readSiz >= info.Size() {
+			// the stream has ended and the reader has mapped all of it
 			break
 		}
 
@@ -854,6 +950,7 @@ func waitForInput(br *browseObj) {
 			break
 		}
 
+		br.exitIfSignalled()
 		time.Sleep(waitInterval)
 	}
 
@@ -861,11 +958,8 @@ func waitForInput(br *browseObj) {
 	curMapSiz := br.mapSiz
 	br.mutex.Unlock()
 
-	if curMapSiz < targetSize {
-		// did not get a full read -- reset
-		// +2 for header, EOF
-		br.firstRow = max(0, curMapSiz-br.dispHeight+2)
-	}
+	// did not get a full page: show the last one, with EOF at the bottom
+	br.firstRow = adjustLineNumber(br.firstRow, br.dispRows, curMapSiz)
 }
 
 // shiftLongest returns the horizontal shift needed to view the longest line.
@@ -876,9 +970,7 @@ func shiftLongest(br *browseObj) int {
 
 	longest := 0
 
-	br.mutex.Lock()
-	mapSize := br.mapSiz
-	br.mutex.Unlock()
+	mapSize := br.currentMapSize()
 	lastRow := min(br.firstRow+br.dispRows, mapSize)
 
 	for i := br.firstRow; i < lastRow; i++ {
@@ -886,7 +978,7 @@ func shiftLongest(br *browseObj) int {
 		if line == nil {
 			continue
 		}
-		lineLength := utf8.RuneCount(line)
+		lineLength := advanceCols(0, line)
 
 		if lineLength > longest {
 			longest = lineLength
@@ -915,9 +1007,7 @@ func handlePanic(br *browseObj) {
 
 // Print file position
 func filePosition(br *browseObj) {
-	br.mutex.Lock()
-	mapSize := br.mapSiz
-	br.mutex.Unlock()
+	mapSize := br.currentMapSize()
 
 	var t float32
 	lineCount := 0

@@ -43,16 +43,19 @@ func (br *browseObj) pageHeader() {
 	availableWidth := br.dispWidth - 4
 
 	// Prepare title with ellipsis if needed
-	dispTitle := br.title
-	if len(br.title) > availableWidth {
-		// Calculate start index for the title substring
-		// Leave room for ellipsis (3 chars) and some title text
-		startIndex := min(max(len(br.title)-(availableWidth-7), 0), len(br.title))
-		dispTitle = "..." + br.title[startIndex:]
+	// Widths are display columns, so a title with wide or combining
+	// characters is neither cut mid-character nor drawn with a header line
+	// of the wrong length.
+	dispTitle := string(safeTerminalText([]byte(br.title)))
+	titleWidth := textCols(dispTitle)
+	if titleWidth > availableWidth {
+		// Keep the tail, leaving room for the ellipsis and some slack
+		dispTitle = "..." + tailCols(dispTitle, availableWidth-7)
+		titleWidth = textCols(dispTitle)
 	}
 
 	// Calculate padding for centering
-	padding := (availableWidth - len(dispTitle)) >> 1
+	padding := (availableWidth - titleWidth) >> 1
 
 	// build header
 	// ─────┤ title ├─────
@@ -68,7 +71,11 @@ func (br *browseObj) pageHeader() {
 	sb.WriteString(EXITGRAPHICS)
 
 	// title
-	sb.WriteString(VIDBOLDREV)
+	if br.modeWrap {
+		sb.WriteString(TITLE_WRAP)
+	} else {
+		sb.WriteString(TITLE_STD)
+	}
 	sb.WriteString(" ")
 	sb.WriteString(dispTitle)
 	sb.WriteString(" ")
@@ -77,7 +84,7 @@ func (br *browseObj) pageHeader() {
 	// right side
 	sb.WriteString(ENTERGRAPHICS)
 	sb.WriteString(RIGHTTEE)
-	sb.WriteString(strings.Repeat(HORIZLINE, availableWidth-padding-len(dispTitle)))
+	sb.WriteString(strings.Repeat(HORIZLINE, availableWidth-padding-titleWidth))
 	sb.WriteString(EXITGRAPHICS)
 
 	// display header

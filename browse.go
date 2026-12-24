@@ -10,6 +10,9 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,11 +20,42 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // processPipeInput handles input piped on stdin into a temporary file for browsing.
 // It returns false when the stream ends before producing any data.
 func processPipeInput(br *browseObj) bool {
+	// A file redirected to stdin (as the W command does) is wrapped and
+	// followed like a named file, but as stdin saves no session or history.
+	if br.modeWrap {
+		if info, err := os.Stdin.Stat(); err == nil && info.Mode().IsRegular() {
+			if info.Size() == 0 {
+				return false
+			}
+			// the path at startup, to notice the file being replaced
+			path, _ := os.Readlink("/proc/self/fd/0")
+			br.currentList = []string{path}
+			br.listAtStart = true
+			br.absFileName = path
+			fp := os.Stdin
+			for {
+				browseWrapped(br, fp, path, "          ")
+				if br.listAction != LIST_ACTION_REREAD {
+					return true
+				}
+				br.listAction = LIST_ACTION_NONE
+				var err error
+				fp, err = openRegularFile(path)
+				if err != nil {
+					br.userAnyKey(fmt.Sprintf("%s Cannot re-open: %v ... [press any key] %s", MSG_RED, err, VIDOFF))
+					return true
+				}
+			}
+		}
+	}
+
 	var first [1]byte
 	n, readErr := os.Stdin.Read(first[:])
 	if n == 0 {
@@ -32,23 +66,35 @@ func processPipeInput(br *browseObj) bool {
 		return false
 	}
 
-	fpStdin, err := os.CreateTemp("", "browse")
+	fpStdin, err := br.createBrowseTemp()
 	if err != nil {
-		errorExit(fmt.Errorf("error creating temporary file: %v", err))
+		br.errorExit(fmt.Errorf("error creating temporary file: %v", err))
 		return false
 	}
-	defer os.Remove(fpStdin.Name())
-	if _, err := fpStdin.Write(first[:n]); err != nil {
-		fpStdin.Close()
-		errorExit(fmt.Errorf("error writing temporary file: %v", err))
-		return false
+	defer br.removeBrowseTemp(fpStdin.Name())
+	if !br.modeWrap {
+		if _, err := fpStdin.Write(first[:n]); err != nil {
+			fpStdin.Close()
+			br.errorExit(fmt.Errorf("error writing temporary file: %v", err))
+			return false
+		}
 	}
 
 	done := make(chan struct{})
+	var wake chan struct{}
+	if br.modeWrap {
+		wake = make(chan struct{}, 1)
+	}
 
 	// Goroutine owns fpStdin and closes it when stdin is exhausted
+	width := br.wrapWidth()
 	go func() {
-		br.readStdin(os.Stdin, fpStdin)
+		if br.modeWrap {
+			br.wrapInto(io.MultiReader(bytes.NewReader(first[:n]), os.Stdin),
+				fpStdin, width, "standard input", wake)
+		} else {
+			br.readStdin(os.Stdin, fpStdin)
+		}
 		fpStdin.Close()
 		close(done)
 	}()
@@ -56,14 +102,16 @@ func processPipeInput(br *browseObj) bool {
 	// Save arg list
 	br.currentList = []string{fpStdin.Name()}
 	br.listAtStart = true
-	browseStream(br, fpStdin.Name(), "          ", done)
+	browseStream(br, fpStdin.Name(), "          ", done, wake)
 	return true
 }
 
 // browseStream keeps a temporary stream alive across nested file lists. The
 // producer owns done, so completion while another file is active is not lost
-// or confused with a nested decompressor's completion.
-func browseStream(br *browseObj, fileName, title string, done <-chan struct{}) {
+// or confused with a nested decompressor's completion. A producer that can
+// say when it has written more passes wake (else nil) so the reader picks it
+// up at once.
+func browseStream(br *browseObj, fileName, title string, done, wake <-chan struct{}) {
 	for {
 		fp, err := os.Open(fileName)
 		if err != nil {
@@ -72,6 +120,7 @@ func browseStream(br *browseObj, fileName, title string, done <-chan struct{}) {
 		}
 		br.mutex.Lock()
 		br.stdinDone = done
+		br.stdinWake = wake
 		br.mutex.Unlock()
 		browseFile(br, fp, fileName, title, true)
 		if br.listAction != LIST_ACTION_RESUME {
@@ -91,18 +140,42 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 		return
 	}
 
-	tmp, err := os.CreateTemp("", "browse")
+	tmp, err := br.createBrowseTemp()
 	if err != nil {
 		br.userAnyKey(fmt.Sprintf("%s %s: cannot create temp file ... [press any key] %s",
 			MSG_RED, lastNChars(absPath, br.dispWidth), VIDOFF))
 		return
 	}
-	defer os.Remove(tmp.Name())
+	defer br.removeBrowseTemp(tmp.Name())
 
-	cmd := exec.Command(prog, args...)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, prog, args...)
 	cmd.Stdout = tmp
 
-	if err := cmd.Start(); err != nil {
+	// with -w the decompressed output is wrapped on its way to tmp
+	var pr, pw *os.File
+	var wake chan struct{}
+	if br.modeWrap {
+		wake = make(chan struct{}, 1)
+		pr, pw, err = os.Pipe()
+		if err != nil {
+			tmp.Close()
+			br.userAnyKey(fmt.Sprintf("%s %s: cannot create pipe ... [press any key] %s",
+				MSG_RED, lastNChars(absPath, br.dispWidth), VIDOFF))
+			return
+		}
+		cmd.Stdout = pw
+	}
+
+	err = cmd.Start()
+	if pw != nil {
+		pw.Close() // the child holds its own copy
+	}
+	if err != nil {
+		if pr != nil {
+			pr.Close()
+		}
 		tmp.Close()
 		br.userAnyKey(fmt.Sprintf("%s %s: cannot run decompressor: %v ... [press any key] %s",
 			MSG_RED, lastNChars(absPath, br.dispWidth), err, VIDOFF))
@@ -112,22 +185,102 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	done := make(chan struct{})
 
 	dispName := lastNChars(absPath, br.dispWidth)
+	width := br.wrapWidth()
 
 	go func() {
-		if err := cmd.Wait(); err != nil {
+		if pr != nil {
+			br.wrapInto(pr, tmp, width, dispName, wake)
+			pr.Close()
+		}
+		if err := cmd.Wait(); err != nil && ctx.Err() == nil {
 			br.postMessage(fmt.Sprintf("%s: decompressor failed: %v",
-				dispName, err), MSG_ORANGE)
+				dispName, err), MSG_GOLD)
 		}
 		tmp.Close()
 		close(done)
 	}()
 
 	updateHistory(absPath, fileHistory)
-	browseStream(br, tmp.Name(), title, done)
+	browseStream(br, tmp.Name(), title, done, wake)
+	cancel()
+	<-done
 
 	if br.saveRC {
-		br.saveRcFile()
+		br.saveStreamRcFile(tmp.Name(), absPath)
 	}
+}
+
+// processWrappedFile browses fp with long lines wrapped (-w), following it
+// for new lines until browsing it ends. It takes ownership of fp.
+func processWrappedFile(br *browseObj, fp *os.File, absPath, title string) {
+	updateHistory(absPath, fileHistory)
+	tmpName := browseWrapped(br, fp, absPath, title)
+
+	if tmpName != "" && br.saveRC {
+		br.saveStreamRcFile(tmpName, absPath)
+	}
+}
+
+// browseWrapped browses fp with long lines wrapped. The wrapped text is
+// written to a temp file in the background and browsed as a stream, like a
+// decompressed file; fp is followed for new lines, and path (if known) for
+// rotation, until browsing ends. It takes ownership of fp and returns the
+// temp file's name, or "" if browsing could not start.
+func browseWrapped(br *browseObj, fp *os.File, path, title string) string {
+	dispName := lastNChars(path, br.dispWidth)
+	if path == "" {
+		dispName = "standard input"
+	}
+
+	tmp, err := br.createBrowseTemp()
+	if err != nil {
+		fp.Close()
+		br.userAnyKey(fmt.Sprintf("%s %s: cannot create temp file ... [press any key] %s",
+			MSG_RED, dispName, VIDOFF))
+		return ""
+	}
+	defer br.removeBrowseTemp(tmp.Name())
+
+	done := make(chan struct{})
+	wake := make(chan struct{}, 1)
+	stop := make(chan struct{})
+
+	finished := make(chan struct{})
+	width := br.wrapWidth()
+
+	go func() {
+		br.wrapFile(fp, path, tmp, width, done, wake, stop, dispName)
+		close(finished)
+	}()
+
+	browseStream(br, tmp.Name(), title, done, wake)
+
+	// stop the wrapper before the temp file is removed, so a restart
+	// cannot leave a new temp file behind
+	close(stop)
+	<-finished
+	return tmp.Name()
+}
+
+func (br *browseObj) createBrowseTemp() (*os.File, error) {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+	fp, err := os.CreateTemp("", "browse")
+	if err != nil {
+		return nil, err
+	}
+	if br.browseTemps == nil {
+		br.browseTemps = make(map[string]struct{})
+	}
+	br.browseTemps[fp.Name()] = struct{}{}
+	return fp, nil
+}
+
+func (br *browseObj) removeBrowseTemp(name string) {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+	os.Remove(name)
+	delete(br.browseTemps, name)
 }
 
 // processFileList iterates through a list of files and opens them for browsing.
@@ -148,7 +301,7 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			br.listAtStart = true
 			br.absFileName = abs
 
-			if format, _ := detectComp(abs); format != "" {
+			if format, _ := detectCompFile(fp); format != "" {
 				fp.Close()
 				if _, ok := decompressCommands[format]; !ok {
 					br.userAnyKey(fmt.Sprintf("%s %s: no decompressor for %s ... [press any key] %s",
@@ -156,6 +309,8 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 					return false
 				}
 				processCompressedFile(br, format, abs, setTitle(br.title, abs))
+			} else if br.modeWrap {
+				processWrappedFile(br, fp, abs, setTitle(br.title, abs))
 			} else {
 				browseFile(br, fp, br.absFileName, setTitle(br.title, abs), false)
 			}
@@ -165,6 +320,9 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			case LIST_ACTION_REWIND:
 				br.listAction = LIST_ACTION_NONE
 				resetState(br)
+
+			case LIST_ACTION_REREAD:
+				br.listAction = LIST_ACTION_NONE
 
 			case LIST_ACTION_RESUME:
 				br.listAction = LIST_ACTION_NONE
@@ -221,7 +379,7 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 		br.listAtStart = i == 0
 		openedAny = true
 
-		if format, _ := detectComp(absArgs[i]); format != "" {
+		if format, _ := detectCompFile(fp); format != "" {
 			fp.Close()
 			if _, ok := decompressCommands[format]; !ok {
 				br.userAnyKey(fmt.Sprintf("%s %s: no decompressor for %s ... [press any key] %s",
@@ -229,6 +387,8 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			} else {
 				processCompressedFile(br, format, absArgs[i], fileName)
 			}
+		} else if br.modeWrap {
+			processWrappedFile(br, fp, absArgs[i], fileName)
 		} else {
 			browseFile(br, fp, absArgs[i], fileName, false)
 		}
@@ -237,6 +397,12 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			br.listAction = LIST_ACTION_NONE
 			resetState(br)
 			i = -1
+			continue
+		}
+
+		if br.listAction == LIST_ACTION_REREAD {
+			br.listAction = LIST_ACTION_NONE
+			i--
 			continue
 		}
 
@@ -289,33 +455,36 @@ func browseFile(br *browseObj, fp *os.File, fileName, title string, fromStdin bo
 
 // validateAndOpenFile opens a file and validates it is suitable for browsing.
 func validateAndOpenFile(br *browseObj, targetFile string) (*os.File, error) {
-	fp, err := os.Open(targetFile)
+	fp, err := openRegularFile(targetFile)
 	if err != nil {
-		br.userAnyKey(fmt.Sprintf("%s %s: cannot open ... [press any key] %s",
-			MSG_RED, lastNChars(targetFile, br.dispWidth), VIDOFF))
+		br.userAnyKey(fmt.Sprintf("%s %s: %v ... [press any key] %s",
+			MSG_RED, lastNChars(targetFile, br.dispWidth), err, VIDOFF))
 		return nil, err
 	}
+	return fp, nil
+}
 
+// Open without waiting for a FIFO writer. Check the opened descriptor so a
+// path replaced during lookup is still rejected if it is no longer regular.
+func openRegularFile(name string) (*os.File, error) {
+	fp, err := os.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open: %w", err)
+	}
 	stat, err := fp.Stat()
 	if err != nil {
 		fp.Close()
-		br.userAnyKey(fmt.Sprintf("%s %s: cannot open ... [press any key] %s",
-			MSG_RED, lastNChars(targetFile, br.dispWidth), VIDOFF))
 		return nil, err
 	}
 
 	if stat.IsDir() {
 		fp.Close()
-		br.userAnyKey(fmt.Sprintf("%s %s: is a directory ... [press any key] %s",
-			MSG_RED, lastNChars(targetFile, br.dispWidth), VIDOFF))
-		return nil, fmt.Errorf("%s: is a directory", targetFile)
+		return nil, errors.New("is a directory")
 	}
 
 	if !stat.Mode().IsRegular() {
 		fp.Close()
-		br.userAnyKey(fmt.Sprintf("%s %s: not a regular file ... [press any key] %s",
-			MSG_RED, lastNChars(targetFile, br.dispWidth), VIDOFF))
-		return nil, fmt.Errorf("%s: not a regular file", targetFile)
+		return nil, errors.New("not a regular file")
 	}
 
 	return fp, nil
@@ -324,7 +493,7 @@ func validateAndOpenFile(br *browseObj, targetFile string) (*os.File, error) {
 // checkBinaryFile warns if the target file appears to be binary.
 func checkBinaryFile(br *browseObj, fp *os.File, targetFile string) {
 	if isBinaryFileFp(fp) {
-		br.timedMessage(fmt.Sprintf("%s: is a binary file", filepath.Base(targetFile)), MSG_ORANGE)
+		br.timedMessage(fmt.Sprintf("%s: is a binary file", filepath.Base(targetFile)), MSG_GOLD)
 	}
 }
 
@@ -346,7 +515,7 @@ func processFileBrowsing(br *browseObj) {
 
 	// Save session state if requested
 	if !br.fromStdin && br.saveRC {
-		br.saveRcFile()
+		br.saveRcFile(br.sessionFileName())
 	}
 }
 

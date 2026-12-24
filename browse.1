@@ -22,7 +22,7 @@
 browse - A multi-file pager with recursive navigation.
 .SH SYNOPSIS
 .PP
-browse [-fFiInv?]
+browse [-fFiInvw?]
 [-p pattern] [-t title] [filename\&...]
 .SH DESCRIPTION
 .PP
@@ -102,7 +102,7 @@ Session saving and restoration.
 .IP \[bu] 2
 Transparent browsing of compressed files.
 .IP \[bu] 2
-Run \f[V]fmt -s\f[R] on the current file in a nested browse session.
+Wrap long lines of the current file in a nested browse session.
 .IP \[bu] 2
 Built-in help screen.
 .SS Continuous Scrolling and Following
@@ -158,10 +158,18 @@ Start with an initial search pattern:
 browse -p ERROR app.log
 \f[R]
 .fi
+.PP
+View files with long lines wrapped to the screen width, numbered by
+original line:
+.nf
+
+browse -w -n notes.txt
+\f[R]
+.fi
 .SS Command Line Options
 .nf
 
-browse [-fFiInv?] [-p pattern] [-t title] [filename...]
+browse [-fFiInvw?] [-p pattern] [-t title] [filename...]
 \f[R]
 .fi
 .PP
@@ -214,6 +222,11 @@ T{
 \f[V]-v\f[R], \f[V]--version\f[R]
 T}@T{
 Print browse version number
+T}
+T{
+\f[V]-w\f[R], \f[V]--wrap\f[R]
+T}@T{
+Wrap long lines to the screen width
 T}
 T{
 \f[V]-?\f[R], \f[V]--help\f[R]
@@ -399,13 +412,16 @@ Run \f[V]grep -P\f[R] on current file for search pattern in a new
 session
 T}
 .TE
-.PP
+.IP \[bu] 2
 When ignore-case search is enabled, \f[V]&\f[R] adds the \f[V]-i\f[R]
 flag to \f[V]grep\f[R].
+.IP \[bu] 2
 When line numbering is enabled, \f[V]&\f[R] adds the \f[V]-n\f[R] flag
 to \f[V]grep\f[R].
+.IP \[bu] 2
 When fixed-string search is enabled, \f[V]&\f[R] runs \f[V]grep -F\f[R]
 instead of \f[V]grep -P\f[R].
+.IP \[bu] 2
 When inverted matching is enabled, \f[V]&\f[R] adds the \f[V]-v\f[R]
 flag to \f[V]grep\f[R] to show lines that do not match.
 It does not change \f[V]/\f[R], \f[V]?\f[R], \f[V]n\f[R], or
@@ -422,9 +438,7 @@ Some commands use external programs:
 PCRE support).
 Fixed-string mode uses \f[V]grep -F\f[R] instead.
 .IP \[bu] 2
-\f[V]F\f[R] uses the \f[V]fmt\f[R] command.
-.IP \[bu] 2
-\f[V]!\f[R], \f[V]&\f[R], and \f[V]F\f[R] run commands through
+\f[V]!\f[R], \f[V]&\f[R], and \f[V]W\f[R] run commands through
 \f[V]bash\f[R], which must be available in \f[V]PATH\f[R].
 .PP
 Compressed-file decompressor requirements are listed in Browsing
@@ -525,9 +539,9 @@ T}@T{
 Run a shell command
 T}
 T{
-\f[V]F\f[R]
+\f[V]W\f[R]
 T}@T{
-Run \f[V]fmt -s\f[R] on current file in a new session
+Wrap long lines of current file in a new session
 T}
 T{
 \f[V]c\f[R]
@@ -596,6 +610,39 @@ parent files.
 The most immediately resumable parent is listed first; for example,
 while viewing \f[V]file3\f[R] after opening \f[V]file2\f[R] from
 \f[V]file1\f[R], browse shows \f[V][file3] file2 file1\f[R].
+.SS Wrapping Long Lines
+.PP
+Press \f[V]W\f[R] to view the current file with long lines wrapped to
+the screen width in a new session.
+The file itself is not changed.
+Lines are split at whitespace, and a word too long for the screen is
+left whole.
+Wrapped lines keep the indentation of the line they came from, and
+spacing within a line is left as it is.
+The current search pattern carries over to the new session.
+.PP
+When line numbering is enabled, each line keeps its line number from the
+original file.
+Wrapped lines are not numbered and line up under the text.
+.PP
+To start with wrapped lines, use \f[V]-w\f[R] on the command line.
+It applies to every file browsed in the session, including compressed
+files, standard input, and files opened later with \f[V]B\f[R].
+With \f[V]-n\f[R], the original line numbers are part of the wrapped
+text, so \f[V]#\f[R] is not needed.
+.PP
+Wrapped files are followed like any other file, so \f[V]-f -w\f[R] and
+\f[V]-F -w\f[R] work on growing logs.
+New lines appended after opening are wrapped once complete.
+An incomplete line already present when the file is opened is shown and
+updated as it grows.
+If the file is truncated or replaced, as in log rotation, the view
+starts over with the new contents, as it does without \f[V]-w\f[R].
+Other changes, such as edits to lines already shown, appear only when
+the file is opened again.
+.PP
+\f[B]browse\f[R] displays the title with a gold background when in wrap
+mode.
 .SS Re-Reading Files
 .PP
 Press \f[V]R\f[R] to re-read the current file from disk.
@@ -651,6 +698,8 @@ Recovery must occur while the file is still open.
 \f[B]browse\f[R] closes the rescued descriptor when you move to another
 file or leave the session, and the contents are no longer recoverable
 after that.
+A saved session records the original path, which can be restored if a
+file is later created there.
 .PP
 If a new file later appears at the original path, \f[B]browse\f[R]
 reports \f[V]File removed: press R to re-read\f[R], leaving the timing
@@ -730,10 +779,9 @@ The original compressed filename is recorded in the file history and
 session file, so it can be reopened later from the \f[V]B\f[R] prompt or
 during a subsequent launch.
 .PP
-\f[B]Limitation:\f[R] \f[V]Ctrl+R\f[R] (rewind list) does not work while
-browsing a compressed file.
-The content is decompressed once into a temporary stream; rewinding is
-not supported in that session.
+\f[V]Ctrl+R\f[R] rewinds the current file list, including when the
+current file is compressed.
+\f[V]R\f[R] decompresses the current file again.
 .SS Changing Directory
 .PP
 Press \f[V]C\f[R] to change the current working directory.
@@ -854,6 +902,22 @@ History files:
 \f[V]\[ti]/.browse/browse_search\f[R] - search pattern history.
 .IP \[bu] 2
 \f[V]\[ti]/.browse/browse_shell\f[R] - shell command history.
+.SS Signals
+.PP
+\f[B]browse\f[R] exits on \f[V]SIGHUP\f[R], \f[V]SIGQUIT\f[R], or
+\f[V]SIGTERM\f[R].
+Before the terminal is restored, the signal name (for example
+\f[V]hangup\f[R]) is shown on the status line and the page scrolls up
+one line, so the title line and the message stay on screen above the
+shell prompt.
+Temporary files are removed; the session is not saved.
+.PP
+If a \f[V]!\f[R] shell command is running when the signal arrives, the
+command is hung up first and \f[B]browse\f[R] exits once it finishes.
+If \f[B]browse\f[R] cannot exit promptly (for example, while waiting at
+a prompt), it exits on its own after about two seconds.
+.PP
+A window resize (\f[V]SIGWINCH\f[R]) redraws the current page.
 .SS Limitations
 .IP \[bu] 2
 Xterm-specific behavior.
@@ -861,7 +925,9 @@ Xterm-specific behavior.
 Displayed lines are clipped to screen width, with horizontal scrolling
 available for wider lines.
 .IP \[bu] 2
-Long lines are internally capped at about 4K.
+Unwrapped lines are capped at 4 KiB.
+Wrapping reads at most 1 MiB of each original line; each resulting
+displayed line is also capped at 4 KiB.
 .IP \[bu] 2
 Tabs are converted to spaces.
 .IP \[bu] 2

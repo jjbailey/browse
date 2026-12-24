@@ -43,14 +43,14 @@ var errSearchCancelled = errors.New("search cancelled")
 // next: true = continue search, false = new search
 func (br *browseObj) searchFile(pattern string, forward, next bool) bool {
 	if pattern == "" {
-		br.printMessage("No search pattern", MSG_ORANGE)
+		br.printMessage("No search pattern", MSG_GOLD)
 		return false
 	}
 
 	// Reset search state after a new or missing regexp compiles successfully.
 	if pattern != br.pattern || br.re == nil {
 		if err := br.reCompile(pattern); err != nil {
-			br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_ORANGE)
+			br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_GOLD)
 			return false
 		}
 
@@ -59,13 +59,13 @@ func (br *browseObj) searchFile(pattern string, forward, next bool) bool {
 
 	matchLine, wrapped, err := br.findSearchMatch(forward, next)
 	if err != nil {
-		br.printMessage("Search cancelled", MSG_ORANGE)
+		br.printMessage("Search cancelled", MSG_GOLD)
 		moveCursor(2, 1, false)
 		return false
 	}
 
 	if matchLine < 0 {
-		br.printMessage("Pattern not found", MSG_ORANGE)
+		br.printMessage("Pattern not found", MSG_GOLD)
 		moveCursor(2, 1, false)
 		return false
 	}
@@ -90,14 +90,6 @@ func (br *browseObj) lineOnCurrentPage(lineNum int) bool {
 	return lineNum >= br.firstRow && lineNum < br.firstRow+br.dispRows
 }
 
-// searchMapSize returns a stable snapshot of the currently mapped line count.
-func (br *browseObj) searchMapSize() int {
-	br.mutex.Lock()
-	defer br.mutex.Unlock()
-
-	return br.mapSiz
-}
-
 // displayWrapMessage informs the user when the search wraps.
 func (br *browseObj) displayWrapMessage(forward bool) {
 	if forward {
@@ -110,7 +102,7 @@ func (br *browseObj) displayWrapMessage(forward bool) {
 // findSearchMatch returns the next matching line without changing display
 // state. The error is errSearchCancelled if the user interrupted the scan.
 func (br *browseObj) findSearchMatch(forward, next bool) (int, bool, error) {
-	mapSize := br.searchMapSize()
+	mapSize := br.currentMapSize()
 	if mapSize <= 0 {
 		return -1, false, nil
 	}
@@ -332,7 +324,7 @@ func (br *browseObj) blockLacksLiteral() bool {
 		return false
 	}
 
-	return bytes.Index(br.searchRaw, lit) < 0
+	return !bytes.Contains(br.searchRaw, lit)
 }
 
 // searchLineMatches reports whether a raw line matches the active pattern.
@@ -412,12 +404,15 @@ func (br *browseObj) searchCancelled() bool {
 		return false
 	}
 
-	if bytes.IndexByte(buf[:n], SEARCH_CANCEL_KEY) >= 0 {
-		return true
+	cancelled := false
+	for _, key := range buf[:n] {
+		if key == SEARCH_CANCEL_KEY {
+			cancelled = true
+		} else {
+			br.pendingInput = append(br.pendingInput, key)
+		}
 	}
-
-	br.pendingInput = append(br.pendingInput, buf[:n]...)
-	return false
+	return cancelled
 }
 
 // searchDisplayTop positions the match with directional context.
@@ -459,16 +454,15 @@ func (br *browseObj) lineMatches(input []byte) [][]int {
 // display, to buf. Writing into the caller's buffer avoids building an
 // intermediate string per rendered line.
 func (br *browseObj) appendMatch(buf *bytes.Buffer, lineno int, input []byte) {
-	sol := max(br.shiftWidth, 0)
-
-	// Slice safely
-	var content []byte
-
-	if sol < len(input) {
-		content = input[sol:]
-	}
+	// shiftWidth counts display columns; sol is the byte offset where the
+	// shifted view starts, never inside a rune or an SGR sequence.
+	sol := colOffset(input, max(br.shiftWidth, 0))
+	content := input[sol:]
 
 	br.appendLineNumber(buf, lineno)
+
+	// Restore the colors set by the part of the line shifted off-screen.
+	appendSGRState(buf, input[:sol])
 
 	if br.re == nil {
 		// No pattern: appendHighlight with no matches still wraps URLs.
@@ -500,10 +494,15 @@ func (br *browseObj) rightLimit(input []byte, sol int) int {
 	}
 
 	// Two columns are reserved, matching the right-edge marker threshold.
-	limit := sol
-	for cols := 0; cols < displayWidth-2 && limit < len(input); cols++ {
-		_, width := utf8.DecodeRune(input[limit:])
-		limit += width
+	// A cell that would cross that edge is not visible.
+	limit, cols := sol, 0
+	for limit < len(input) {
+		next, w := nextCell(input, limit)
+		if cols+w > displayWidth-2 {
+			break
+		}
+		cols += w
+		limit = next
 	}
 
 	return limit
@@ -519,6 +518,7 @@ type textSpan struct {
 // which begins sol bytes before content. When offscreen is set the line is
 // tinted to flag matches outside the visible slice.
 func appendHighlight(buf *bytes.Buffer, content []byte, matches [][]int, sol int, offscreen bool) {
+	content = sanitizeTerminalText(content, true)
 	var hl []textSpan
 	for _, m := range matches {
 		// Empty matches have nothing to highlight.
@@ -527,6 +527,38 @@ func appendHighlight(buf *bytes.Buffer, content []byte, matches [][]int, sol int
 		}
 
 		hl = append(hl, textSpan{max(m[0], sol) - sol, m[1] - sol})
+	}
+	// A regex can match inside an SGR sequence. Never insert a highlight
+	// escape into the middle of one, which would corrupt both sequences.
+	if len(hl) != 0 {
+		j := 0
+		for i := 0; i < len(content); i++ {
+			end := sgrEnd(content, i)
+			if end == i {
+				continue
+			}
+			for j < len(hl) && hl[j].end <= i {
+				j++
+			}
+			for k := j; k < len(hl) && hl[k].start < end; k++ {
+				if hl[k].start > i {
+					hl[k].start = i
+				}
+				if hl[k].end < end {
+					hl[k].end = end
+				}
+			}
+			i = end - 1
+		}
+		merged := hl[:0]
+		for _, span := range hl {
+			if len(merged) > 0 && span.start <= merged[len(merged)-1].end {
+				merged[len(merged)-1].end = max(merged[len(merged)-1].end, span.end)
+			} else {
+				merged = append(merged, span)
+			}
+		}
+		hl = merged
 	}
 
 	// Find URLs in the raw text; searching after highlighting would stop
@@ -648,7 +680,7 @@ func (br *browseObj) doSearch(oldDir, newDir bool) bool {
 	}
 
 	if pattern == "" {
-		br.printMessage("No search pattern", MSG_ORANGE)
+		br.printMessage("No search pattern", MSG_GOLD)
 		return oldDir
 	}
 

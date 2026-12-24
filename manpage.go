@@ -20,7 +20,7 @@ import (
 func (br *browseObj) manPage() {
 	manPath, err := exec.LookPath("man")
 	if err != nil || manPath == "" {
-		br.printMessage("Cannot find 'man' in $PATH", MSG_ORANGE)
+		br.printMessage("Cannot find 'man' in $PATH", MSG_GOLD)
 		return
 	}
 
@@ -28,27 +28,20 @@ func (br *browseObj) manPage() {
 	cmdOut, err := exec.Command(manPath, "-w", "browse").CombinedOutput()
 	if err != nil && !bytes.Contains(cmdOut, []byte{'/'}) {
 		msg := string(bytes.TrimSpace(cmdOut))
-		br.printMessage(msg, MSG_ORANGE)
+		br.printMessage(msg, MSG_GOLD)
 		return
 	}
 
 	brPath, err := os.Executable()
 	if err != nil || brPath == "" {
-		br.printMessage("Cannot determine browse executable", MSG_ORANGE)
+		br.printMessage("Cannot determine browse executable", MSG_GOLD)
 		return
 	}
 
 	cmd := fmt.Sprintf("MANWIDTH=%d %s browse | %s -t browse.1",
 		br.dispWidth-1, shellEscapeSingle(manPath), shellEscapeSingle(brPath))
 
-	// Display command preview
-	moveCursor(br.dispHeight, 1, true)
-	fmt.Printf("---\n%s%s%s\n", LINEWRAPON, shellPrompt(), cmd)
-
-	// Run command in a PTY
-	resetScrRegion()
-	br.runInPty(cmd)
-	br.resizeWindow()
+	br.previewAndRun(cmd)
 }
 
 // vim: set ts=4 sw=4 noet:

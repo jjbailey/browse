@@ -108,11 +108,12 @@ func readFile(br *browseObj, ch chan bool) {
 	var rereadDetected bool
 	var partialLinePublished bool
 	var partialLineOffset int64
+	var sawDone bool // the stream's done channel has been seen closed
 
 	entered = true
 
 	reopenReader := func(target string, manual bool) error {
-		newFp, err := os.Open(target)
+		newFp, err := openRegularFile(target)
 		if err != nil {
 			return err
 		}
@@ -244,7 +245,7 @@ func readFile(br *browseObj, ch chan bool) {
 			}
 
 			if !rescueWasSet {
-				br.postMessage(fmt.Sprintf("File removed: recover from %s", fdLink), MSG_ORANGE)
+				br.postMessage(fmt.Sprintf("File removed: recover from %s", fdLink), MSG_GOLD)
 				br.mutex.Lock()
 				br.fileName = fdLink
 				br.mutex.Unlock()
@@ -273,7 +274,7 @@ func readFile(br *browseObj, ch chan bool) {
 			if rescueActive && absFile != "" {
 				if _, _, absErr := getFileInodeSize(absFile); absErr == nil {
 					rereadDetected = true
-					br.postMessage("File removed: press R to re-read", MSG_ORANGE)
+					br.postMessage("File removed: press R to re-read", MSG_GOLD)
 				}
 			}
 		}
@@ -434,9 +435,34 @@ func readFile(br *browseObj, ch chan bool) {
 			br.mutex.Unlock()
 		}
 
-		time.Sleep(time.Second)
+		// Wait for the next check. A stream's producer cuts the wait short
+		// when it ends or writes more; wake-ups are spaced out so a fast
+		// producer does not keep the reader rescanning.
+		br.mutex.Lock()
+		done, wake := br.stdinDone, br.stdinWake
+		br.mutex.Unlock()
+		if sawDone {
+			done = nil // closed: would wake every time
+		}
+		if done == nil && wake == nil {
+			time.Sleep(time.Second)
+			continue
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-done:
+			sawDone = true
+		case <-wake:
+			time.Sleep(readWakeSpacing)
+		case <-timer.C:
+		}
+		timer.Stop()
 	}
 }
+
+// readWakeSpacing is the least time between reader passes woken by a
+// stream producer.
+const readWakeSpacing = 50 * time.Millisecond
 
 // streamComplete reports producer completion for the active stream. Callers
 // hold br.mutex so stdinDone cannot change underneath the reader.
@@ -486,17 +512,16 @@ func getFileInodeSize(filename string) (int64, uint64, error) {
 	return stat.Size, stat.Ino, nil
 }
 
-// readStdin copies stdin into a temp file and returns true if empty.
-func (br *browseObj) readStdin(fin, fout *os.File) bool {
+// readStdin copies the rest of stdin into a temp file. The caller has
+// already read its first byte, so it knows the stream is not empty.
+func (br *browseObj) readStdin(fin, fout *os.File) {
 	const copyBufSize = 64 * 1024
 
 	buf := make([]byte, copyBufSize)
-	bytesWritten, err := io.CopyBuffer(fout, fin, buf)
-	if err != nil {
+	if _, err := io.CopyBuffer(fout, fin, buf); err != nil {
 		// Surface a truncated stream rather than presenting it as complete.
 		br.postMessage("Error reading standard input: "+err.Error(), MSG_RED)
 	}
-	return bytesWritten == 0
 }
 
 // readFromMap reads a line by index using the seek and size maps. Like

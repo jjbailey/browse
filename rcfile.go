@@ -13,7 +13,6 @@ import (
 	"bufio"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,15 +21,37 @@ import (
 
 var sessionWarningOnce sync.Once
 
-func (br *browseObj) saveRcFile() {
-	if !br.writeRcFile() {
+// sessionFileName keeps the original path when the display uses a rescue fd.
+// The descriptor disappears when this session ends and cannot be restored.
+func (br *browseObj) sessionFileName() string {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+	if br.rescueFd > 0 && br.absFileName != "" {
+		return br.absFileName
+	}
+	return br.fileName
+}
+
+func (br *browseObj) saveRcFile(fileName string) {
+	if !br.writeRcFile(fileName) {
 		sessionWarningOnce.Do(func() {
 			fmt.Fprintln(os.Stderr, "browse: could not save session file")
 		})
 	}
 }
 
-func (br *browseObj) writeRcFile() bool {
+// saveStreamRcFile saves the session for a file browsed through a temp file
+// (decompressed or wrapped) under the file's real path: the temp file is
+// removed when browsing ends, so a session naming it cannot be restored.
+// If another file is current, a nested list exited all levels (Ctrl+X) and
+// that file's session has already been saved, so this one is not.
+func (br *browseObj) saveStreamRcFile(tmpName, realPath string) {
+	if br.currentFileName() == tmpName {
+		br.saveRcFile(realPath)
+	}
+}
+
+func (br *browseObj) writeRcFile(fileName string) bool {
 	var data strings.Builder
 
 	home, err := os.UserHomeDir()
@@ -39,8 +60,14 @@ func (br *browseObj) writeRcFile() bool {
 	}
 	rcFileName := filepath.Join(home, RCDIRNAME, RCFILENAME)
 
+	// The file holds one value per line. A file name with a line break
+	// cannot be stored; keep the previous session rather than corrupt it.
+	if strings.ContainsAny(fileName, "\r\n") {
+		return true
+	}
+
 	// fileName
-	data.WriteString(br.fileName)
+	data.WriteString(fileName)
 	data.WriteByte('\n')
 
 	// firstRow
@@ -48,7 +75,7 @@ func (br *browseObj) writeRcFile() bool {
 	data.WriteByte('\n')
 
 	// pattern
-	data.WriteString(br.pattern)
+	data.WriteString(rcOneLine(br.pattern))
 	data.WriteByte('\n')
 
 	// marks
@@ -59,7 +86,7 @@ func (br *browseObj) writeRcFile() bool {
 	data.WriteByte('\n')
 
 	// title
-	data.WriteString(br.title)
+	data.WriteString(rcOneLine(br.title))
 	data.WriteByte('\n')
 
 	// ignoreCase
@@ -84,12 +111,19 @@ func (br *browseObj) writeRcFile() bool {
 	return err == nil
 }
 
+// rcOneLine replaces line breaks so a value (from -t or -p) cannot spill
+// onto the following lines of the session file. A pattern loses nothing:
+// lines never contain a newline, so such a pattern could not match.
+func rcOneLine(s string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+}
+
 func (br *browseObj) readRcFile() bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return false
 	}
-	rcFileName := path.Join(home, RCDIRNAME, RCFILENAME)
+	rcFileName := filepath.Join(home, RCDIRNAME, RCFILENAME)
 
 	fp, err := os.Open(rcFileName)
 	if err != nil {

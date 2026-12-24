@@ -1,14 +1,15 @@
 module internetguy.net/browse
 
-go 1.27.4
+go 1.27.5
 
 // Direct dependencies
 require (
 	github.com/creack/pty v1.1.24
-	github.com/jjbailey/go-prompt v0.2.12
+	github.com/jjbailey/go-prompt v0.2.13
+	github.com/mattn/go-runewidth v0.0.34
 	github.com/pborman/getopt/v2 v2.2.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/term v0.48.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
 )
 
 // Indirect dependencies
@@ -16,6 +17,5 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/mattn/go-tty v0.0.8 // indirect
 )
