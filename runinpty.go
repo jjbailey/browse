@@ -73,18 +73,27 @@ func (br *browseObj) runInPty(cmdbuf string) {
 
 	bashPath, err := lookPathAbs("bash")
 	if err != nil {
-		br.printMessage("Cannot find bash", MSG_RED)
+		br.timedMessage("Cannot find bash", MSG_RED)
 		return
 	}
 
 	cmd := exec.Command(bashPath, "-c", cmdbuf)
+
+	// Set raw mode before starting the child, so a failure here leaves
+	// no process to clean up.
+	ptySave, err := term.MakeRaw(int(os.Stdout.Fd()))
+	if err != nil {
+		br.timedMessage(fmt.Sprintf("Failed to set raw mode: %v", err), MSG_RED)
+		return
+	}
 
 	// child signals
 	br.ptySignals(RUNSIGS, nil, nil)
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
-		br.printMessage(fmt.Sprintf("Failed to start pty: %v", err), MSG_RED)
+		term.Restore(int(os.Stdout.Fd()), ptySave)
+		br.timedMessage(fmt.Sprintf("Failed to start pty: %v", err), MSG_RED)
 		// reset signals
 		br.catchSignals()
 		return
@@ -94,13 +103,6 @@ func (br *browseObj) runInPty(cmdbuf string) {
 	defer ptmx.Close()
 
 	pty.InheritSize(os.Stdout, ptmx)
-	ptySave, err := term.MakeRaw(int(os.Stdout.Fd()))
-	if err != nil {
-		// Failed to set raw mode - restore signals and return
-		// (the deferred Close releases ptmx)
-		br.catchSignals()
-		return
-	}
 
 	// parent signals - pass ptmx to signal handler
 	br.ptySignals(WAITSIGS, ptmx, cmd.Process)

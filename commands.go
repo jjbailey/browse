@@ -198,7 +198,7 @@ func commands(br *browseObj) {
 	}
 
 	if searchCompileErr != nil {
-		br.printMessage(fmt.Sprintf("Regex compilation error: %v", searchCompileErr), MSG_GOLD)
+		br.printMessage(fmt.Sprintf("Regex compilation error: %v", searchCompileErr), MSG_ORANGE)
 	}
 
 	// handle panic
@@ -457,7 +457,7 @@ func commands(br *browseObj) {
 
 		case CMD_SEARCH_IGN_CASE:
 			if err := br.toggleSearchOption(&br.ignoreCase); err != nil {
-				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_GOLD)
+				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_ORANGE)
 			} else if br.ignoreCase {
 				br.printMessage("Search ignores case", MSG_GREEN)
 			} else {
@@ -466,7 +466,7 @@ func commands(br *browseObj) {
 
 		case CMD_SEARCH_FIXED:
 			if err := br.toggleSearchOption(&br.searchFixed); err != nil {
-				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_GOLD)
+				br.printMessage(fmt.Sprintf("Regex compilation error: %v", err), MSG_ORANGE)
 			} else if br.searchFixed {
 				br.printMessage("Fixed-string search", MSG_GREEN)
 			} else {
@@ -502,7 +502,7 @@ func commands(br *browseObj) {
 			if !cancelled && len(lbuf) > 0 {
 				m := getMark(lbuf)
 				if m == 0 {
-					br.printMessage("Invalid mark (use 1-9)", MSG_GOLD)
+					br.printMessage("Invalid mark (use 1-9)", MSG_ORANGE)
 				} else {
 					br.marks[m] = br.firstRow
 					br.printMessage(fmt.Sprintf("Mark %d at line %d", m, br.marks[m]), MSG_GREEN)
@@ -568,7 +568,7 @@ func commands(br *browseObj) {
 			// producer. Restart that producer to reread the original file.
 			if br.fromStdin {
 				if br.absFileName == "" {
-					br.printMessage("Cannot re-read standard input", MSG_GOLD)
+					br.printMessage("Cannot re-read standard input", MSG_ORANGE)
 					break
 				}
 				br.saveRC = false
@@ -593,7 +593,7 @@ func commands(br *browseObj) {
 			// Compressed files use a temporary stream but still belong to a
 			// rewindable file list. Only piped stdin has no source file.
 			if br.fromStdin && br.absFileName == "" {
-				br.printMessage("No browse list to rewind", MSG_GOLD)
+				br.printMessage("No browse list to rewind", MSG_ORANGE)
 				break
 			}
 			if br.listAtStart {
@@ -699,7 +699,7 @@ func dirCommand(br *browseObj) bool {
 	if newDir == "-" || newDir == "~-" {
 		pdir := prevDirectory()
 		if pdir == "" {
-			br.timedMessage("No previous directory", MSG_GOLD)
+			br.timedMessage("No previous directory", MSG_ORANGE)
 			br.pageCurrent()
 			return false
 		}
@@ -710,7 +710,7 @@ func dirCommand(br *browseObj) bool {
 	// Save original working directory
 	savDir, err := os.Getwd()
 	if err != nil {
-		br.timedMessage("Cannot get current directory", MSG_GOLD)
+		br.timedMessage("Cannot get current directory", MSG_ORANGE)
 		br.pageCurrent()
 		return false
 	}
@@ -724,7 +724,7 @@ func dirCommand(br *browseObj) bool {
 
 	// Try to change directory
 	if err := os.Chdir(newDir); err != nil {
-		br.timedMessage(fmt.Sprintf("Cannot chdir to %s", newDir), MSG_GOLD)
+		br.timedMessage(fmt.Sprintf("Cannot chdir to %s", newDir), MSG_ORANGE)
 		br.pageCurrent()
 		return false
 	}
@@ -792,9 +792,9 @@ func fileCommand(br *browseObj) bool {
 			files, err := filepath.Glob(tok)
 			if err != nil || len(files) == 0 {
 				if err != nil {
-					br.timedMessage("Invalid glob pattern", MSG_GOLD)
+					br.timedMessage("Invalid glob pattern", MSG_ORANGE)
 				} else {
-					br.timedMessage(fmt.Sprintf("No files match pattern: %s", tok), MSG_GOLD)
+					br.timedMessage(fmt.Sprintf("No files match pattern: %s", tok), MSG_ORANGE)
 				}
 				continue
 			}
@@ -903,8 +903,8 @@ func waitForInput(br *browseObj) {
 	const (
 		maxAttempts      = 20
 		stableThreshold  = 10
-		waitInterval     = 160 * time.Millisecond
-		modTimeThreshold = 4 * time.Second
+		waitInterval     = 100 * time.Millisecond
+		modTimeThreshold = 3 * time.Second
 	)
 
 	// a page shows dispRows rows from firstRow; mapSiz counts the SOF line

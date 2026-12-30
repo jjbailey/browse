@@ -194,7 +194,7 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 		}
 		if err := cmd.Wait(); err != nil && ctx.Err() == nil {
 			br.postMessage(fmt.Sprintf("%s: decompressor failed: %v",
-				dispName, err), MSG_GOLD)
+				dispName, err), MSG_ORANGE)
 		}
 		tmp.Close()
 		close(done)
@@ -493,7 +493,7 @@ func openRegularFile(name string) (*os.File, error) {
 // checkBinaryFile warns if the target file appears to be binary.
 func checkBinaryFile(br *browseObj, fp *os.File, targetFile string) {
 	if isBinaryFileFp(fp) {
-		br.timedMessage(fmt.Sprintf("%s: is a binary file", filepath.Base(targetFile)), MSG_GOLD)
+		br.timedMessage(fmt.Sprintf("%s: is a binary file", filepath.Base(targetFile)), MSG_ORANGE)
 	}
 }
 

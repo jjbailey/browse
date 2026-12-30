@@ -287,7 +287,7 @@ as it grows. If the file is truncated or replaced, as in log rotation, the
 view starts over with the new contents, as it does without `-w`. Other changes,
 such as edits to lines already shown, appear only when the file is opened again.
 
-**browse** displays the title with a gold background when in wrap mode.
+**browse** displays the title with an orange background when in wrap mode.
 
 ### Re-Reading Files
 

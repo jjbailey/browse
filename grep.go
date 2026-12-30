@@ -31,7 +31,7 @@ const (
 // runGrep pipes the current search pattern to grep and opens the results.
 func (br *browseObj) runGrep() {
 	if br.pattern == "" {
-		br.printMessage("No search pattern", MSG_GOLD)
+		br.printMessage("No search pattern", MSG_ORANGE)
 		return
 	}
 
@@ -41,19 +41,19 @@ func (br *browseObj) runGrep() {
 	// Check if file exists before attempting to grep
 	_, err := os.Stat(fileName)
 	if err != nil {
-		br.printMessage("File does not exist", MSG_GOLD)
+		br.printMessage("File does not exist", MSG_ORANGE)
 		return
 	}
 
 	grepPath, err := exec.LookPath("grep")
 	if err != nil {
-		br.printMessage("Cannot find 'grep' in $PATH", MSG_GOLD)
+		br.printMessage("Cannot find 'grep' in $PATH", MSG_ORANGE)
 		return
 	}
 
 	brPath, err := os.Executable()
 	if err != nil {
-		br.printMessage("Cannot find 'browse' executable", MSG_GOLD)
+		br.printMessage("Cannot find 'browse' executable", MSG_ORANGE)
 		return
 	}
 

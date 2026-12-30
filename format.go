@@ -30,13 +30,13 @@ func (br *browseObj) runWrap() {
 	// Check if file exists before attempting to wrap it.
 	_, err := os.Stat(fileName)
 	if err != nil {
-		br.printMessage("File does not exist", MSG_GOLD)
+		br.printMessage("File does not exist", MSG_ORANGE)
 		return
 	}
 
 	brPath, err := os.Executable()
 	if err != nil {
-		br.printMessage("Cannot find 'browse' executable", MSG_GOLD)
+		br.printMessage("Cannot find 'browse' executable", MSG_ORANGE)
 		return
 	}
 
@@ -233,7 +233,7 @@ func (br *browseObj) wrapInto(src io.Reader, dst io.Writer, width int, dispName 
 	w := newLineWrapper(dst, width, br.wrapNumbers)
 	w.notify = notify
 	if err := w.wrapAll(src); err != nil {
-		br.postMessage(fmt.Sprintf("%s: wrap failed: %v", dispName, err), MSG_GOLD)
+		br.postMessage(fmt.Sprintf("%s: wrap failed: %v", dispName, err), MSG_ORANGE)
 	}
 }
 
@@ -261,7 +261,7 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File, width int,
 	w.notify = notify
 	r := bufio.NewReaderSize(fp, 64*1024)
 	fail := func(err error) {
-		br.postMessage(fmt.Sprintf("%s: wrap failed: %v", dispName, err), MSG_GOLD)
+		br.postMessage(fmt.Sprintf("%s: wrap failed: %v", dispName, err), MSG_ORANGE)
 	}
 
 	partial, offset, err := w.copyLines(r, nil)
