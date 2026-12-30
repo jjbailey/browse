@@ -39,7 +39,7 @@ func (br *browseObj) printHelp() {
 		"  1-9                                Jump to mark                            ",
 		"  0 [Home]                           Jump to SOF, column 1                   ",
 		"  G                                  Jump to EOF                             ",
-		"  m                                  Mark a page with number 1-9             ",
+		"  m M                                Mark a page with number 1-9/Show marks  ",
 		"  / ?                                Regex search forward/reverse            ",
 		"  n N                                Repeat search forward/reverse           ",
 		"  i I V                              Ignore-case/Fixed-string/grep -v        ",

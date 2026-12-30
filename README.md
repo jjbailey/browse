@@ -156,6 +156,7 @@ browse [-fFiInvw?] [-p pattern] [-t title] [filename...]
 | `0`, `Home`                   | Jump to start of file, column 1             |
 | `G`                           | Jump to end of file                         |
 | `m`                           | Mark current page with number 1-9           |
+| `M`                           | Show marks and their line numbers           |
 | `1`-`9`                       | Jump to mark                                |
 
 ### Search

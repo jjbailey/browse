@@ -88,6 +88,7 @@ const (
 	CMD_JUMPLINE  = 'j'
 	CMD_JUMPPOS   = 'J'
 	CMD_MARK      = 'm'
+	CMD_MARKS     = 'M'
 	CMD_NUMBERS   = '#'
 	CMD_FILEPOS   = '%'
 	CMD_FILEPOS_1 = '='
@@ -498,18 +499,14 @@ func commands(br *browseObj) {
 
 		case CMD_MARK:
 			// mark page
-			lbuf, cancelled := br.userInput("Mark: ")
-			if !cancelled && len(lbuf) > 0 {
-				m := getMark(lbuf)
-				if m == 0 {
-					br.printMessage("Invalid mark (use 1-9)", MSG_ORANGE)
-				} else {
-					br.marks[m] = br.firstRow
-					br.printMessage(fmt.Sprintf("Mark %d at line %d", m, br.marks[m]), MSG_GREEN)
-				}
-			}
+			br.markPage()
+
+		case CMD_MARKS:
+			// show marks
+			br.printMarks()
 
 		case CMD_BASH:
+			// run a command in a PTY
 			br.bashCommand()
 
 		case CMD_WRAP, CMD_WRAP_1:
