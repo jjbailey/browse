@@ -105,6 +105,7 @@ func readFile(br *browseObj, ch chan bool) {
 	type lineMeta struct{ offset, length int64 }
 	pendingLines := make([]lineMeta, 0, 1024)
 	var postRereadRefresh bool
+	var postSilentRefresh bool
 	var rereadDetected bool
 	var partialLinePublished bool
 	var partialLineOffset int64
@@ -149,6 +150,7 @@ func readFile(br *browseObj, ch chan bool) {
 		// request, or the R would be treated as already satisfied.
 		if manual {
 			br.rereadPending = false
+			br.silentReopen = false
 		}
 		if br.rescueFd > 0 {
 			unix.Close(br.rescueFd)
@@ -259,7 +261,15 @@ func readFile(br *browseObj, ch chan bool) {
 
 		if reopenForNewInode {
 			if err := reopenReader(currentFileName, false); err == nil {
-				postRereadRefresh = true
+				br.mutex.Lock()
+				silent := br.silentReopen
+				br.silentReopen = false
+				br.mutex.Unlock()
+				if silent {
+					postSilentRefresh = true
+				} else {
+					postRereadRefresh = true
+				}
 				continue
 			}
 		}
@@ -431,6 +441,11 @@ func readFile(br *browseObj, ch chan bool) {
 				br.pendingMsgColor = MSG_GREEN
 				br.pendingMsgTransient = true
 			}
+			br.refreshPending = true
+			br.mutex.Unlock()
+		} else if postSilentRefresh {
+			postSilentRefresh = false
+			br.mutex.Lock()
 			br.refreshPending = true
 			br.mutex.Unlock()
 		}

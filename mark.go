@@ -26,6 +26,7 @@ func (br *browseObj) markPage() {
 			br.printMessage("Invalid mark (use 1-9)", MSG_ORANGE)
 		} else {
 			br.marks[m] = br.firstRow
+			br.markSet[m] = true
 			br.printMessage(fmt.Sprintf("Mark %d at line %d", m, br.marks[m]), MSG_GREEN)
 		}
 	}
@@ -39,7 +40,7 @@ func (br *browseObj) printMarks() {
 	for m := 1; m < MAXMARKS; m++ {
 		line := "-"
 
-		if br.marks[m] != 0 {
+		if br.markSet[m] {
 			line = strconv.Itoa(br.marks[m])
 		}
 

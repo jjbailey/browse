@@ -80,7 +80,11 @@ func (br *browseObj) writeRcFile(fileName string) bool {
 
 	// marks
 	for mark := 1; mark <= 9; mark++ {
-		data.WriteString(strconv.Itoa(br.marks[mark]))
+		if br.markSet[mark] {
+			data.WriteString(strconv.Itoa(br.marks[mark]))
+		} else {
+			data.WriteByte('0')
+		}
 		data.WriteByte(' ')
 	}
 	data.WriteByte('\n')
@@ -240,6 +244,7 @@ func (br *browseObj) parseMarks(line string) bool {
 			return false
 		}
 		br.marks[i+1] = mark
+		br.markSet[i+1] = mark > 0
 	}
 
 	return true

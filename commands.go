@@ -108,8 +108,10 @@ const (
 
 	VK_HOME   = "\033[1~"
 	VK_HOME_1 = "\033[H"
+	VK_HOME_2 = "\033OH"
 	VK_END    = "\033[4~"
 	VK_END_1  = "\033[F"
+	VK_END_2  = "\033OF"
 	VK_PRIOR  = "\033[5~"
 	VK_NEXT   = "\033[6~"
 )
@@ -127,7 +129,7 @@ const (
 // keySequences are the escape sequences parseCommandInput recognizes as
 // keys. A package variable, since the input loop parses every keystroke.
 var keySequences = []string{VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_CTRL_LEFT, VK_CTRL_RIGHT,
-	VK_HOME, VK_HOME_1, VK_END, VK_END_1, VK_PRIOR, VK_NEXT}
+	VK_HOME, VK_HOME_1, VK_HOME_2, VK_END, VK_END_1, VK_END_2, VK_PRIOR, VK_NEXT}
 
 // parseCommandInput extracts one complete key. A zero consumed count means
 // an escape sequence needs more bytes; unknown sequences are discarded.
@@ -156,6 +158,12 @@ func parseCommandInput(input []byte) (key []byte, consumed int) {
 			return nil, 0
 		}
 		return nil, len(input)
+	}
+	if len(input) > 1 && input[1] == 'O' {
+		if len(input) < 3 {
+			return nil, 0
+		}
+		return nil, 3
 	}
 	// An isolated escape must not consume the next ordinary command.
 	return nil, 1
@@ -296,11 +304,11 @@ func commands(br *browseObj) {
 			// ctrl-right -- horizontal scroll right
 			b[0] = CMD_SHIFT_RIGHT
 
-		case VK_HOME, VK_HOME_1:
+		case VK_HOME, VK_HOME_1, VK_HOME_2:
 			// home/SOF
 			b[0] = CMD_SOF
 
-		case VK_END, VK_END_1:
+		case VK_END, VK_END_1, VK_END_2:
 			// end/EOF
 			b[0] = CMD_MODE_FOLLOW
 
@@ -539,12 +547,14 @@ func commands(br *browseObj) {
 		case CMD_NEWFILE:
 			resume := browseResumeState{
 				fileName:    br.currentFileName(),
-				absFileName: br.absFileName,
+				absFileName: br.currentAbsFileName(),
 				title:       br.title,
 				fromStdin:   br.fromStdin,
 				firstRow:    br.firstRow,
 				lastRow:     br.lastRow,
 				shiftWidth:  br.shiftWidth,
+				marks:       br.marks,
+				markSet:     br.markSet,
 			}
 			br.browseStack = append(br.browseStack, resume)
 			opened := fileCommand(br)
@@ -564,9 +574,16 @@ func commands(br *browseObj) {
 			// Named wrapped and compressed files are streams backed by a
 			// producer. Restart that producer to reread the original file.
 			if br.fromStdin {
-				if br.absFileName == "" {
+				absPath := br.currentAbsFileName()
+				if absPath == "" {
 					br.printMessage("Cannot re-read standard input", MSG_ORANGE)
 					break
+				}
+				if fp, err := openRegularFile(absPath); err != nil {
+					br.printMessage("Cannot re-open: "+err.Error(), MSG_RED)
+					break
+				} else {
+					fp.Close()
 				}
 				br.saveRC = false
 				br.listAction = LIST_ACTION_REREAD
@@ -589,7 +606,7 @@ func commands(br *browseObj) {
 		case CMD_REWIND:
 			// Compressed files use a temporary stream but still belong to a
 			// rewindable file list. Only piped stdin has no source file.
-			if br.fromStdin && br.absFileName == "" {
+			if br.fromStdin && br.currentAbsFileName() == "" {
 				br.printMessage("No browse list to rewind", MSG_ORANGE)
 				break
 			}
@@ -654,6 +671,8 @@ func commands(br *browseObj) {
 				if m == 0 {
 					// Invalid mark - just move cursor
 					moveCursor(2, 1, false)
+				} else if !br.markSet[m] {
+					br.printMessage(fmt.Sprintf("Mark %d not set", m), MSG_ORANGE)
 				} else {
 					br.pageMarked(m)
 				}
@@ -688,7 +707,7 @@ func dirCommand(br *browseObj) bool {
 
 	// on %, substitute the current file's parent
 	if strings.Contains(dirInput, "%") {
-		curFile := br.currentFileName()
+		curFile := br.displayFileName()
 		newDir = subPathChars(newDir, "%", filepath.Dir(curFile))
 	}
 
@@ -751,7 +770,7 @@ func fileCommand(br *browseObj) bool {
 
 	// Split first so a substituted filename with spaces stays one token.
 	tokens := fieldsQuoted(newFile)
-	currentFile := br.currentFileName()
+	currentFile := br.displayFileName()
 	for i, tok := range tokens {
 		tokens[i] = subPathChars(tok, "%", currentFile)
 	}
@@ -1019,7 +1038,7 @@ func filePosition(br *browseObj) {
 	suffix := fmt.Sprintf("\" %d lines --%1.1f%%--", lineCount, t)
 	// printMessage adds a space on either side of the message.
 	nameWidth := min(br.dispWidth*3/4, br.dispWidth-len(suffix)-3)
-	dispName := abbreviateFileName(br.currentFileName(), nameWidth)
+	dispName := abbreviateFileName(br.displayFileName(), nameWidth)
 	br.printMessage("\""+dispName+suffix, MSG_GREEN)
 }
 

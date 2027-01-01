@@ -19,7 +19,7 @@ import (
 
 // BR_VERSION is the current application version.
 const (
-	BR_VERSION = "1.5.1"
+	BR_VERSION = "1.5.2"
 )
 
 // ─── Constants ──────────────────────────────────────────────────────
@@ -226,7 +226,8 @@ type browseObj struct {
 	savInode   uint64
 
 	// Marks (bookmarks within the file)
-	marks [MAXMARKS]int
+	marks   [MAXMARKS]int
+	markSet [MAXMARKS]bool
 
 	// Display settings
 	modeNumbers bool
@@ -242,6 +243,7 @@ type browseObj struct {
 	browseTemps   map[string]struct{}
 	rereadPending bool
 	readerAlive   bool
+	silentReopen  bool
 	stdinDone     <-chan struct{}
 	stdinWake     <-chan struct{}
 
@@ -275,6 +277,8 @@ type browseResumeState struct {
 	firstRow    int
 	lastRow     int
 	shiftWidth  int
+	marks       [MAXMARKS]int
+	markSet     [MAXMARKS]bool
 }
 
 // vim: set ts=4 sw=4 noet:

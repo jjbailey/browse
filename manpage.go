@@ -18,7 +18,7 @@ import (
 
 // manPage renders the browse man page inside the browse interface.
 func (br *browseObj) manPage() {
-	manPath, err := exec.LookPath("man")
+	manPath, err := lookPathAbs("man")
 	if err != nil || manPath == "" {
 		br.printMessage("Cannot find 'man' in $PATH", MSG_ORANGE)
 		return

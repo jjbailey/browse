@@ -54,6 +54,12 @@ func (br *browseObj) wrapCommand(brPath, fileName string) string {
 	if br.modeNumbers {
 		brOpts += " -n"
 	}
+	if br.ignoreCase {
+		brOpts += " -i"
+	}
+	if br.searchFixed {
+		brOpts += " -I"
+	}
 	if !br.fromStdin {
 		// aesthetical
 		if br.title == filepath.Base(fileName) {
@@ -130,7 +136,11 @@ func (w *lineWrapper) writePiece(cont bool, indent, text []byte) {
 				w.out.WriteByte(' ')
 			}
 			w.out.Write(w.numBuf)
-			w.out.WriteString("  ")
+			if len(w.numBuf) <= NUMCOLWIDTH-2 {
+				w.out.WriteString("  ")
+			} else {
+				w.out.WriteByte(' ')
+			}
 		}
 	}
 	if cont {
@@ -144,15 +154,20 @@ func (w *lineWrapper) writePiece(cont bool, indent, text []byte) {
 	w.sgr = carrySGR(w.sgr, text)
 }
 
-// flush writes out buffered output and signals notify.
-func (w *lineWrapper) flush() error {
-	err := w.out.Flush()
+// signal wakes the reader without blocking if a notify channel is set.
+func (w *lineWrapper) signal() {
 	if w.notify != nil {
 		select {
 		case w.notify <- struct{}{}:
 		default:
 		}
 	}
+}
+
+// flush writes out buffered output and signals notify.
+func (w *lineWrapper) flush() error {
+	err := w.out.Flush()
+	w.signal()
 	return err
 }
 
@@ -315,7 +330,7 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File, width int,
 			restart = true
 		}
 		if restart {
-			newDst, err := replaceTemp(dstName)
+			newDst, err := br.replaceTemp(dstName)
 			if err != nil {
 				fail(err)
 				return
@@ -332,21 +347,25 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File, width int,
 
 		// Rebuild the provisional tail in a replacement file. Replacing the
 		// inode makes the browsing reader invalidate its line map and cache.
+		// Suppress wake notifications until the rename publishes the new file.
 		var replacement *os.File
+		savedNotify := w.notify
 		if provisional && fpInfo.Size() > offset {
 			replacement, err = os.CreateTemp(filepath.Dir(dstName), filepath.Base(dstName)+".*")
 			if err == nil {
+				br.trackBrowseTemp(replacement.Name())
 				_, err = io.CopyN(replacement, io.NewSectionReader(dst, 0, provisionalStart), provisionalStart)
 			}
 			if err != nil {
 				if replacement != nil {
-					os.Remove(replacement.Name())
+					br.removeBrowseTemp(replacement.Name())
 					replacement.Close()
 				}
 				fail(err)
 				return
 			}
 			w.out.Reset(replacement)
+			w.notify = nil
 			w.lineNo--
 		}
 
@@ -370,16 +389,29 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File, width int,
 			}
 			err = w.flush()
 			if err == nil {
+				// Signal the reader to reopen quietly without a "Re-reading file"
+				// pause: the source file only grew its incomplete last line.
+				br.mutex.Lock()
+				br.silentReopen = true
+				br.mutex.Unlock()
 				err = os.Rename(replacement.Name(), dstName)
+				if err != nil {
+					br.mutex.Lock()
+					br.silentReopen = false
+					br.mutex.Unlock()
+				}
 			}
 		}
 		if replacement != nil {
+			w.notify = savedNotify
 			if err != nil {
-				os.Remove(replacement.Name())
+				br.removeBrowseTemp(replacement.Name())
 				replacement.Close()
 			} else {
+				br.untrackBrowseTemp(replacement.Name())
 				dst.Close()
 				dst = replacement
+				w.signal()
 			}
 		}
 		if err != nil {
@@ -391,16 +423,18 @@ func (br *browseObj) wrapFile(fp *os.File, path string, dst *os.File, width int,
 
 // replaceTemp creates an empty temp file and renames it to name, so a reader
 // of name sees a new file rather than the old file's contents changing.
-func replaceTemp(name string) (*os.File, error) {
+func (br *browseObj) replaceTemp(name string) (*os.File, error) {
 	f, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*")
 	if err != nil {
 		return nil, err
 	}
+	br.trackBrowseTemp(f.Name())
 	if err := os.Rename(f.Name(), name); err != nil {
 		f.Close()
-		os.Remove(f.Name())
+		br.removeBrowseTemp(f.Name())
 		return nil, err
 	}
+	br.untrackBrowseTemp(f.Name())
 	return f, nil
 }
 

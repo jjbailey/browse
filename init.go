@@ -18,6 +18,19 @@ import (
 
 // fileInit initializes browseObj state for a new file.
 func (br *browseObj) fileInit(fp *os.File, fileName, title string, fromStdin bool) {
+	br.mutex.Lock()
+	abs := br.absFileName
+	done, wake := br.stdinDone, br.stdinWake
+	br.mutex.Unlock()
+	br.initBrowseFile(fp, fileName, abs, title, fromStdin, done, wake)
+}
+
+// initBrowseFile atomically transitions browseObj to a new file under br.mutex.
+// Updating fileName, absFileName, and stream channels together with fileSeq++
+// ensures any suspended parent reader exits cleanly without seeing the new
+// file's metadata.
+func (br *browseObj) initBrowseFile(fp *os.File, fileName, absFileName, title string,
+	fromStdin bool, done, wake <-chan struct{}) {
 	var rescueFd int
 
 	br.mutex.Lock()
@@ -28,15 +41,20 @@ func (br *browseObj) fileInit(fp *os.File, fileName, title string, fromStdin boo
 		br.fdLink = ""
 	}
 	br.fileName = fileName
+	br.absFileName = absFileName
 	br.fp = fp
 	br.fromStdin = fromStdin
-	if !fromStdin {
+	if fromStdin {
+		br.stdinDone = done
+		br.stdinWake = wake
+	} else {
 		br.stdinDone = nil
 		br.stdinWake = nil
 	}
 	br.fileSeq++
 	br.rereadPending = false
 	br.readerAlive = false
+	br.silentReopen = false
 	// drop display work posted for the previous file
 	br.pendingMsg = ""
 	br.pendingMsgTransient = false

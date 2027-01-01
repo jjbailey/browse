@@ -38,10 +38,9 @@ func processPipeInput(br *browseObj) bool {
 			path, _ := os.Readlink("/proc/self/fd/0")
 			br.currentList = []string{path}
 			br.listAtStart = true
-			br.absFileName = path
 			fp := os.Stdin
 			for {
-				browseWrapped(br, fp, path, "          ")
+				browseWrapped(br, fp, path, setTitle(br.title, "          "))
 				if br.listAction != LIST_ACTION_REREAD {
 					return true
 				}
@@ -102,7 +101,7 @@ func processPipeInput(br *browseObj) bool {
 	// Save arg list
 	br.currentList = []string{fpStdin.Name()}
 	br.listAtStart = true
-	browseStream(br, fpStdin.Name(), "          ", done, wake)
+	browseStream(br, fpStdin.Name(), "", "          ", done, wake)
 	return true
 }
 
@@ -111,18 +110,14 @@ func processPipeInput(br *browseObj) bool {
 // or confused with a nested decompressor's completion. A producer that can
 // say when it has written more passes wake (else nil) so the reader picks it
 // up at once.
-func browseStream(br *browseObj, fileName, title string, done, wake <-chan struct{}) {
+func browseStream(br *browseObj, fileName, absPath, title string, done, wake <-chan struct{}) {
 	for {
 		fp, err := os.Open(fileName)
 		if err != nil {
 			br.printMessage(fmt.Sprintf("Cannot open temporary browse file: %v", err), MSG_RED)
 			return
 		}
-		br.mutex.Lock()
-		br.stdinDone = done
-		br.stdinWake = wake
-		br.mutex.Unlock()
-		browseFile(br, fp, fileName, title, true)
+		browseFileStream(br, fp, fileName, absPath, title, true, done, wake)
 		if br.listAction != LIST_ACTION_RESUME {
 			return
 		}
@@ -201,7 +196,7 @@ func processCompressedFile(br *browseObj, format, absPath, title string) {
 	}()
 
 	updateHistory(absPath, fileHistory)
-	browseStream(br, tmp.Name(), title, done, wake)
+	browseStream(br, tmp.Name(), absPath, title, done, wake)
 	cancel()
 	<-done
 
@@ -253,7 +248,7 @@ func browseWrapped(br *browseObj, fp *os.File, path, title string) string {
 		close(finished)
 	}()
 
-	browseStream(br, tmp.Name(), title, done, wake)
+	browseStream(br, tmp.Name(), path, title, done, wake)
 
 	// stop the wrapper before the temp file is removed, so a restart
 	// cannot leave a new temp file behind
@@ -274,6 +269,21 @@ func (br *browseObj) createBrowseTemp() (*os.File, error) {
 	}
 	br.browseTemps[fp.Name()] = struct{}{}
 	return fp, nil
+}
+
+func (br *browseObj) trackBrowseTemp(name string) {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+	if br.browseTemps == nil {
+		br.browseTemps = make(map[string]struct{})
+	}
+	br.browseTemps[name] = struct{}{}
+}
+
+func (br *browseObj) untrackBrowseTemp(name string) {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+	delete(br.browseTemps, name)
 }
 
 func (br *browseObj) removeBrowseTemp(name string) {
@@ -299,7 +309,6 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 
 			br.currentList = []string{abs}
 			br.listAtStart = true
-			br.absFileName = abs
 
 			if format, _ := detectCompFile(fp); format != "" {
 				fp.Close()
@@ -312,7 +321,7 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			} else if br.modeWrap {
 				processWrappedFile(br, fp, abs, setTitle(br.title, abs))
 			} else {
-				browseFile(br, fp, br.absFileName, setTitle(br.title, abs), false)
+				browseFile(br, fp, abs, setTitle(br.title, abs), false)
 			}
 
 			switch br.listAction {
@@ -361,9 +370,16 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 	br.listAtStart = true
 	lastIdx := len(args) - 1
 	openedAny := false
+	keepTitle := false
 
 	for i := 0; i < len(args); i++ {
 		fileName := args[i]
+		title := fileName
+		if keepTitle && br.title != "" {
+			title = br.title
+		}
+		keepTitle = false
+
 		fp, err := validateAndOpenFile(br, absArgs[i])
 		if err != nil {
 			continue
@@ -373,8 +389,6 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 			resetState(br)
 		}
 
-		// Save for browserc
-		br.absFileName = absArgs[i]
 		br.currentList = args[i:]
 		br.listAtStart = i == 0
 		openedAny = true
@@ -385,12 +399,12 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 				br.userAnyKey(fmt.Sprintf("%s %s: no decompressor for %s ... [press any key] %s",
 					MSG_RED, lastNChars(absArgs[i], br.dispWidth), format, VIDOFF))
 			} else {
-				processCompressedFile(br, format, absArgs[i], fileName)
+				processCompressedFile(br, format, absArgs[i], title)
 			}
 		} else if br.modeWrap {
-			processWrappedFile(br, fp, absArgs[i], fileName)
+			processWrappedFile(br, fp, absArgs[i], title)
 		} else {
-			browseFile(br, fp, absArgs[i], fileName, false)
+			browseFile(br, fp, absArgs[i], title, false)
 		}
 
 		if br.listAction == LIST_ACTION_REWIND {
@@ -402,6 +416,7 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 
 		if br.listAction == LIST_ACTION_REREAD {
 			br.listAction = LIST_ACTION_NONE
+			keepTitle = true
 			i--
 			continue
 		}
@@ -409,6 +424,7 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 		if br.listAction == LIST_ACTION_RESUME {
 			br.listAction = LIST_ACTION_NONE
 			restoreResumeState(br)
+			keepTitle = true
 			i--
 			continue
 		}
@@ -434,13 +450,18 @@ func processFileList(br *browseObj, args []string, toplevel bool) bool {
 }
 
 // browseFile takes ownership of fp, initializes browsing state, and begins
-// processing. fileInit closes a suspended parent's handle; closeBrowseFile
+// processing. initBrowseFile closes a suspended parent's handle; closeBrowseFile
 // closes this session's active handle, even if the reader replaced fp.
 func browseFile(br *browseObj, fp *os.File, fileName, title string, fromStdin bool) {
+	browseFileStream(br, fp, fileName, strings.TrimSuffix(fileName, "/"), title, fromStdin, nil, nil)
+}
+
+func browseFileStream(br *browseObj, fp *os.File, fileName, absFileName, title string,
+	fromStdin bool, done, wake <-chan struct{}) {
 	targetFile := strings.TrimSuffix(fileName, "/")
 
 	checkBinaryFile(br, fp, targetFile)
-	br.fileInit(fp, targetFile, title, fromStdin)
+	br.initBrowseFile(fp, targetFile, absFileName, title, fromStdin, done, wake)
 	br.mutex.Lock()
 	seq := br.fileSeq
 	br.mutex.Unlock()
@@ -525,6 +546,8 @@ func resetState(br *browseObj) {
 	br.lastRow = 0
 	br.shiftWidth = 0
 	br.modeScroll = MODE_SCROLL_NONE
+	br.marks = [MAXMARKS]int{}
+	br.markSet = [MAXMARKS]bool{}
 }
 
 // restoreResumeState restores the parent file's viewport after a nested list.
@@ -537,6 +560,8 @@ func restoreResumeState(br *browseObj) {
 	br.firstRow = br.resume.firstRow
 	br.lastRow = br.resume.lastRow
 	br.shiftWidth = br.resume.shiftWidth
+	br.marks = br.resume.marks
+	br.markSet = br.resume.markSet
 	br.modeScroll = MODE_SCROLL_NONE
 	br.mutex.Unlock()
 }

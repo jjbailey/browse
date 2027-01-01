@@ -12,7 +12,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -45,7 +44,7 @@ func (br *browseObj) runGrep() {
 		return
 	}
 
-	grepPath, err := exec.LookPath("grep")
+	grepPath, err := lookPathAbs("grep")
 	if err != nil {
 		br.printMessage("Cannot find 'grep' in $PATH", MSG_ORANGE)
 		return

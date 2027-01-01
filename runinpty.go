@@ -25,12 +25,6 @@ import (
 	"golang.org/x/term"
 )
 
-// Signal modes for PTY handling.
-const (
-	RUNSIGS  = 1
-	WAITSIGS = 2
-)
-
 // lookPathAbs finds name using only the absolute entries of $PATH. Relative
 // entries ("." or empty) are skipped, so a binary in the current directory is
 // never picked up by accident, yet bash is still found when the CWD is itself
@@ -87,15 +81,14 @@ func (br *browseObj) runInPty(cmdbuf string) {
 		return
 	}
 
-	// child signals
-	br.ptySignals(RUNSIGS, nil, nil)
-
+	// Keep catchSignals active while starting the child: caught signals
+	// (SIGHUP, SIGQUIT, SIGTERM, SIGWINCH) are reset to SIG_DFL in the
+	// child across exec even if browse inherited SIGHUP as SIG_IGN, and
+	// browse remains protected while stdout is in raw mode.
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		term.Restore(int(os.Stdout.Fd()), ptySave)
 		br.timedMessage(fmt.Sprintf("Failed to start pty: %v", err), MSG_RED)
-		// reset signals
-		br.catchSignals()
 		return
 	}
 
@@ -104,8 +97,16 @@ func (br *browseObj) runInPty(cmdbuf string) {
 
 	pty.InheritSize(os.Stdout, ptmx)
 
-	// parent signals - pass ptmx to signal handler
-	br.ptySignals(WAITSIGS, ptmx, cmd.Process)
+	// parent signals - pass ptmx and child to signal handler
+	br.ptySignals(ptmx, cmd.Process)
+	// If a fatal signal arrived while starting the child, hang it up now
+	// that its process group exists.
+	br.mutex.Lock()
+	signalled := br.exitSignal != nil
+	br.mutex.Unlock()
+	if signalled {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGHUP)
+	}
 
 	inputStop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -176,8 +177,10 @@ func (br *browseObj) runInPty(cmdbuf string) {
 	// Restore terminal and reset window size BEFORE waiting for input
 	term.Restore(int(os.Stdout.Fd()), ptySave)
 	pty.InheritSize(os.Stdout, ptmx)
-	br.dispHeight, br.dispWidth, _ = pty.Getsize(ptmx)
-	br.dispRows = br.dispHeight - 1
+	if h, w, err := pty.Getsize(ptmx); err == nil && h > 1 && w > 0 {
+		br.dispHeight, br.dispWidth = h, w
+		br.dispRows = br.dispHeight - 1
+	}
 
 	// a fatal signal during the command: exit now, not after a key press
 	br.exitIfSignalled()
@@ -221,27 +224,17 @@ func (br *browseObj) runInPty(cmdbuf string) {
 	br.catchSignals()
 }
 
-// ptySignals configures signal handling for PTY runs.
-// For WAITSIGS, child is the command running on ptmx.
-func (br *browseObj) ptySignals(sigSet int, ptmx *os.File, child *os.Process) {
+// ptySignals configures signal handling while child runs on ptmx.
+func (br *browseObj) ptySignals(ptmx *os.File, child *os.Process) {
 	if sigChan != nil {
 		signal.Stop(sigChan)
 		close(sigChan)
 		sigChan = nil
 	}
 
-	switch sigSet {
-
-	case RUNSIGS:
-		signal.Ignore(syscall.SIGALRM, syscall.SIGURG)
-		signal.Reset(syscall.SIGWINCH, syscall.SIGCHLD)
-		return
-
-	case WAITSIGS:
-		sigChan = make(chan os.Signal, 1)
-		signal.Notify(sigChan, syscall.SIGWINCH, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTERM)
-		signal.Ignore(syscall.SIGALRM, syscall.SIGURG)
-	}
+	sigChan = make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGWINCH, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTERM)
+	signal.Ignore(syscall.SIGALRM, syscall.SIGURG)
 
 	sc := sigChan
 

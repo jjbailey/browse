@@ -54,6 +54,26 @@ func (br *browseObj) currentFileName() string {
 	return br.fileName
 }
 
+// currentAbsFileName returns a stable snapshot of br.absFileName.
+func (br *browseObj) currentAbsFileName() string {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+
+	return br.absFileName
+}
+
+// displayFileName returns the real path for stream-backed named files
+// (wrapped or compressed), and the current file path otherwise.
+func (br *browseObj) displayFileName() string {
+	br.mutex.Lock()
+	defer br.mutex.Unlock()
+
+	if br.fromStdin && br.absFileName != "" {
+		return br.absFileName
+	}
+	return br.fileName
+}
+
 func (br *browseObj) setEOFState(hitEOF, shownEOF bool) {
 	br.mutex.Lock()
 	br.hitEOF = hitEOF
@@ -128,6 +148,7 @@ func (br *browseObj) postMessage(msg, color string) {
 	br.mutex.Lock()
 	br.pendingMsg = msg
 	br.pendingMsgColor = color
+	br.pendingMsgTransient = false
 	br.mutex.Unlock()
 }
 
@@ -259,14 +280,18 @@ func (br *browseObj) browseStackText() string {
 	// Match printCurrentList: reserve room for an ellipsis when needed.
 	maxLen := br.dispWidth - 8
 	sb.WriteString("[")
-	sb.WriteString(br.currentFileName())
+	sb.WriteString(br.displayFileName())
 	sb.WriteString("]")
 
 	for _, v := range slices.Backward(br.browseStack) {
+		fileName := v.fileName
 		if v.fromStdin {
-			continue
+			if v.absFileName == "" {
+				continue
+			}
+			fileName = v.absFileName
 		}
-		name := " " + v.fileName
+		name := " " + fileName
 		if sb.Len()+len(name) > maxLen {
 			sb.WriteString(" ...")
 			break

@@ -10,20 +10,63 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 )
+
+// drainEscapeSeq discards the remaining bytes of an escape sequence after
+// ESC has been read, so pressing an arrow or function key does not leak
+// trailing bytes (like "[B") into the command loop.
+func drainEscapeSeq(tty *os.File) {
+	if tty == nil {
+		return
+	}
+	pollFds := []unix.PollFd{{Fd: int32(tty.Fd()), Events: unix.POLLIN}}
+	var buf [1]byte
+
+	ready, err := unix.Poll(pollFds, 25)
+	if err != nil || ready <= 0 {
+		return
+	}
+	n, err := tty.Read(buf[:])
+	if err != nil || n == 0 {
+		return
+	}
+	if buf[0] != '[' && buf[0] != 'O' {
+		return
+	}
+	if buf[0] == 'O' {
+		ready, err = unix.Poll(pollFds, 25)
+		if err == nil && ready > 0 {
+			_, _ = tty.Read(buf[:])
+		}
+		return
+	}
+	for range 31 {
+		ready, err = unix.Poll(pollFds, 25)
+		if err != nil || ready <= 0 {
+			return
+		}
+		n, err = tty.Read(buf[:])
+		if err != nil || n == 0 {
+			return
+		}
+		if buf[0] >= 0x40 && buf[0] <= 0x7e {
+			return
+		}
+	}
+}
 
 // userAnyKey waits for any key press with an optional prompt.
 func (br *browseObj) userAnyKey(promptStr string) {
-	const timeout = 500 * time.Millisecond
-
 	signal.Ignore(syscall.SIGINT, syscall.SIGQUIT, syscall.SIGWINCH)
 	// Ignore/Reset also undo catchSignals' Notify registrations,
 	// so re-arm them on the way out
@@ -42,20 +85,36 @@ func (br *browseObj) userAnyKey(promptStr string) {
 		fmt.Print(promptStr)
 	}
 
+	pollFds := []unix.PollFd{{Fd: int32(br.tty.Fd()), Events: unix.POLLIN}}
 	b := make([]byte, 1)
 
 	for {
 		br.exitIfSignalled()
 
+		pollFds[0].Revents = 0
+		ready, err := unix.Poll(pollFds, 100)
+		if errors.Is(err, syscall.EINTR) || (err == nil && ready == 0) {
+			continue
+		}
+		if err != nil {
+			br.errorExit(err)
+			return
+		}
+		if pollFds[0].Revents&unix.POLLIN == 0 {
+			return
+		}
+
 		if n, err := br.tty.Read(b); err != nil {
 			if err != io.EOF {
 				br.errorExit(err)
+				return
 			}
 		} else if n > 0 {
+			if b[0] == '\033' {
+				drainEscapeSeq(br.tty)
+			}
 			break
 		}
-
-		time.Sleep(timeout)
 	}
 }
 
@@ -157,6 +216,7 @@ func (br *browseObj) userInput(promptStr string) (string, bool) {
 			}
 
 		case ESCAPE:
+			drainEscapeSeq(br.tty)
 			cancelled = true
 
 		case BACKSPACE, DELETE:
@@ -187,6 +247,9 @@ func (br *browseObj) userInput(promptStr string) (string, bool) {
 			fmt.Print(promptStr, linebuf)
 
 		default:
+			if inputChar < 0x20 {
+				continue
+			}
 			// keep the raw byte: string(inputChar) would re-encode each
 			// byte of a multibyte character as a separate rune
 			linebuf += string(b[:1])
