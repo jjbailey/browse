@@ -4,7 +4,7 @@ go 1.27.5
 
 // Direct dependencies
 require (
-	github.com/creack/pty v1.1.24
+	github.com/creack/pty v1.1.25
 	github.com/jjbailey/go-prompt v0.2.13
 	github.com/mattn/go-runewidth v0.0.34
 	github.com/pborman/getopt/v2 v2.2.0
