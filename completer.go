@@ -234,7 +234,8 @@ func fileCompleter(word string) []prompt.Suggest {
 	return matchFiles(files, dir, prefix, true, onlyFilesAndDirs)
 }
 
-// pathCompleter completes executable names from PATH entries.
+// pathCompleter completes directories in the current directory and executable
+// names from PATH entries.
 func pathCompleter(word string) []prompt.Suggest {
 	candidates := pathCompleterCandidates()
 	suggestions := make([]prompt.Suggest, 0, min(len(candidates), maxSuggestions))
@@ -253,16 +254,13 @@ func pathCompleter(word string) []prompt.Suggest {
 	return suggestions
 }
 
-// pathCompleterCandidates caches executable candidates for one prompt session.
+// pathCompleterCandidates caches cwd directory and PATH executable candidates
+// for one prompt session.
 func pathCompleterCandidates() []completionCandidate {
 	path := os.Getenv("PATH")
-	cwd := ""
-	if pathHasRelativeEntry(path) {
-		var err error
-		cwd, err = os.Getwd()
-		if err != nil {
-			cwd = ""
-		}
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = ""
 	}
 
 	if pathCache.loaded && pathCache.path == path && pathCache.cwd == cwd {
@@ -273,6 +271,15 @@ func pathCompleterCandidates() []completionCandidate {
 	pathCache.cwd = cwd
 	pathCache.candidates = nil
 	pathCache.loaded = true
+
+	// Offer directories in the current directory first (without a trailing slash,
+	// matching the rest of browse's completers so typing "/" descends into them).
+	// Keep them out of seenNames so a local directory does not mask a same-named
+	// executable in PATH.
+	if files, err := os.ReadDir("."); err == nil {
+		pathCache.candidates = append(pathCache.candidates,
+			matchFileCandidates(files, ".", "", false, onlyDirs, 0, nil)...)
+	}
 
 	// cannot test PATH with go run .
 	// go build .
@@ -300,21 +307,6 @@ func pathCompleterCandidates() []completionCandidate {
 	}
 
 	return pathCache.candidates
-}
-
-// pathHasRelativeEntry reports whether PATH has entries that depend on cwd.
-func pathHasRelativeEntry(path string) bool {
-	if path == "" {
-		return false
-	}
-
-	for dir := range strings.SplitSeq(path, ":") {
-		if dir == "" || !filepath.IsAbs(dir) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // dirCompleter completes directories using absolute paths and CDPATH.
